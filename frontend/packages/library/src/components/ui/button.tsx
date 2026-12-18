@@ -12,17 +12,17 @@ const buttonVariants = cva(
         destructive:
           'bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm',
         outline:
-          'border border-input bg-background/50 hover:bg-accent/15 hover:text-foreground backdrop-blur-sm',
+          'border border-input bg-background text-foreground hover:bg-muted hover:text-foreground backdrop-blur-sm',
         secondary:
           'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         ghost:
-          'hover:bg-accent/10 hover:text-accent-foreground',
+          'text-foreground hover:bg-muted hover:text-foreground',
         link:
           'text-primary underline-offset-4 hover:underline',
         admin:
           'bg-gradient-to-r from-primary to-accent text-primary-foreground hover:opacity-90 shadow-md shadow-primary/25',
         glow:
-          'bg-gradient-to-r from-sky-400 via-primary to-accent text-primary-foreground hover:opacity-95 shadow-glow-primary',
+          'bg-gradient-to-r from-primary via-primary-hover to-accent text-primary-foreground hover:opacity-95 shadow-glow-primary',
       },
       size: {
         default: 'h-10 px-4 py-2',

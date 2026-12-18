@@ -31,11 +31,11 @@ import { workspaceService } from '../../features/workspace/services/workspaceSer
 import { useStorage } from '../../features/storage/hooks/useStorage'
 import { useTrash } from '../../features/trash/hooks/useTrash'
 import { queryKeys } from '../../config/queryKeys'
+import { WorkspaceEmblem } from '../../features/workspace/components/WorkspaceEmblem'
+import { WorkspaceMediaPickerFields } from '../../features/workspace/components/WorkspaceMediaPickerFields'
 import type { WorkspaceFolder } from '../../types/models'
 import {
   Layers,
-  Sparkles,
-  ShieldCheck,
   Folder,
   HardDrive,
   Trash2,
@@ -99,11 +99,17 @@ const SidebarWorkspaceFolders: FC<SidebarWorkspaceFoldersProps> = ({
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group ${
                 isFolderActive
                   ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                  : 'text-foreground/75 hover:text-foreground hover:bg-muted/70'
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
-                {folder.isPrivate ? (
+                {folder.avatar ? (
+                  <img
+                    src={folder.avatar}
+                    alt={folder.name}
+                    className="h-4 w-4 rounded object-cover shrink-0 border border-border/50"
+                  />
+                ) : folder.isPrivate ? (
                   <Lock className="h-3.5 w-3.5 shrink-0" />
                 ) : (
                   <Folder className="h-3.5 w-3.5 shrink-0" />
@@ -214,6 +220,11 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
   const [showNewWorkspaceModal, setShowNewWorkspaceModal] = useState(false)
   const [newWsName, setNewWsName] = useState('')
   const [newWsDescription, setNewWsDescription] = useState('')
+  const [croppedWsAvatarFile, setCroppedWsAvatarFile] = useState<File | null>(null)
+  const [croppedWsAvatarPreview, setCroppedWsAvatarPreview] = useState<string | null>(null)
+  const [croppedWsBannerFile, setCroppedWsBannerFile] = useState<File | null>(null)
+  const [croppedWsBannerPreview, setCroppedWsBannerPreview] = useState<string | null>(null)
+  const [isUploadingNewWsMedia, setIsUploadingNewWsMedia] = useState(false)
 
   // New Folder modal
   const [newFolderWsId, setNewFolderWsId] = useState<string | null>(null)
@@ -258,19 +269,41 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
   const handleCreateWorkspaceSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (!newWsName.trim()) return
-    const created = await createWorkspace({
-      name: newWsName.trim(),
-      description: newWsDescription.trim(),
-    })
-    setShowNewWorkspaceModal(false)
-    setNewWsName('')
-    setNewWsDescription('')
-    if (created.defaultFolderId) {
-      navigate(`/workspaces/${created.id}/folders/${created.defaultFolderId}`)
-    } else {
-      navigate(`/workspaces/${created.id}/overview`)
+    setIsUploadingNewWsMedia(true)
+    try {
+      const created = await createWorkspace({
+        name: newWsName.trim(),
+        description: newWsDescription.trim(),
+      })
+      if (croppedWsAvatarFile || croppedWsBannerFile) {
+        await Promise.all([
+          croppedWsAvatarFile
+            ? workspaceService.uploadWorkspaceAvatar(created.id, croppedWsAvatarFile)
+            : Promise.resolve(),
+          croppedWsBannerFile
+            ? workspaceService.uploadWorkspaceCover(created.id, croppedWsBannerFile)
+            : Promise.resolve(),
+        ])
+        await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      }
+      if (croppedWsAvatarPreview) URL.revokeObjectURL(croppedWsAvatarPreview)
+      if (croppedWsBannerPreview) URL.revokeObjectURL(croppedWsBannerPreview)
+      setShowNewWorkspaceModal(false)
+      setNewWsName('')
+      setNewWsDescription('')
+      setCroppedWsAvatarFile(null)
+      setCroppedWsAvatarPreview(null)
+      setCroppedWsBannerFile(null)
+      setCroppedWsBannerPreview(null)
+      if (created.defaultFolderId) {
+        navigate(`/workspaces/${created.id}/folders/${created.defaultFolderId}`)
+      } else {
+        navigate(`/workspaces/${created.id}/overview`)
+      }
+      if (onCloseMobile) onCloseMobile()
+    } finally {
+      setIsUploadingNewWsMedia(false)
     }
-    if (onCloseMobile) onCloseMobile()
   }
 
   const handleCreateFolderSubmit = async (e: FormEvent) => {
@@ -365,12 +398,6 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
                 {workspaces.map((ws) => {
                   const isWsCurrent = currentWorkspaceId === ws.id
                   const isWsOpen = openWorkspaceAccordion === ws.id
-                  const WsIcon =
-                    ws.iconName === 'Sparkles'
-                      ? Sparkles
-                      : ws.iconName === 'ShieldCheck'
-                        ? ShieldCheck
-                        : Layers
 
                   return (
                     <AccordionItem
@@ -385,22 +412,18 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
                     >
                       <AccordionTrigger className="px-3 py-2.5 hover:bg-muted/40 transition-colors">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div
+                          <WorkspaceEmblem
+                            name={ws.name}
+                            avatar={ws.avatar}
+                            iconName={ws.iconName}
+                            size="sm"
+                            active={isWsCurrent}
+                            title={`Open ${ws.name}`}
                             onClick={(e) => {
                               e.stopPropagation()
                               handleSelectWorkspace(ws.id)
                             }}
-                            className={cn(
-                              'h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-all cursor-pointer text-white shadow-sm',
-                              ws.color.gradient,
-                              isWsCurrent
-                                ? `${ws.color.activeGlow} scale-105`
-                                : 'opacity-90 hover:opacity-100 hover:scale-102'
-                            )}
-                            title={`Open ${ws.name}`}
-                          >
-                            <WsIcon className="h-3.5 w-3.5 text-white stroke-[2.2]" />
-                          </div>
+                          />
                           <div className="flex flex-col min-w-0 text-left">
                             <span
                               onClick={(e) => {
@@ -469,7 +492,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
               isMeetingsActive
                 ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                : 'text-foreground/75 hover:text-foreground hover:bg-muted/70'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -492,7 +515,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
               isUsersActive
                 ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                : 'text-foreground/75 hover:text-foreground hover:bg-muted/70'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -506,7 +529,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
               isManageWorkspacesActive
                 ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                : 'text-foreground/75 hover:text-foreground hover:bg-muted/70'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -529,7 +552,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
               isTrashActive
                 ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                : 'text-foreground/75 hover:text-foreground hover:bg-muted/70'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -666,6 +689,18 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
                 value={newWsDescription}
                 onChange={(e) => setNewWsDescription(e.target.value)}
               />
+              <WorkspaceMediaPickerFields
+                avatarPreviewUrl={croppedWsAvatarPreview}
+                bannerPreviewUrl={croppedWsBannerPreview}
+                onChangeAvatar={(file, preview) => {
+                  setCroppedWsAvatarFile(file)
+                  setCroppedWsAvatarPreview(preview)
+                }}
+                onChangeBanner={(file, preview) => {
+                  setCroppedWsBannerFile(file)
+                  setCroppedWsBannerPreview(preview)
+                }}
+              />
               <DialogFooter>
                 <ThemeButton
                   type="button"
@@ -679,7 +714,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
                   type="submit"
                   variant="primary"
                   size="sm"
-                  isLoading={isCreatingWorkspace}
+                  isLoading={isCreatingWorkspace || isUploadingNewWsMedia}
                 >
                   Create
                 </ThemeButton>

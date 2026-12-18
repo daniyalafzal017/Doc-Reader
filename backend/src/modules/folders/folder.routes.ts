@@ -1,4 +1,6 @@
 import { Router } from 'express'
+import { requireAuth } from '../../middlewares/auth.middleware.js'
+import { uploadSingleFile } from '../../middlewares/upload.middleware.js'
 import { FolderController } from './folder.controller.js'
 import { validate } from '../../middlewares/validate.middleware.js'
 import {
@@ -54,3 +56,30 @@ foldersRouter.patch(
   FolderController.updateMemberRole
 )
 foldersRouter.delete('/folders/:folderId/members/:userId', FolderController.removeMember)
+
+// Folder avatar & cover image routes (Neon Object Storage)
+foldersRouter.post(
+  '/folders/:folderId/avatar',
+  requireAuth,
+  uploadSingleFile,
+  FolderController.uploadAvatar
+)
+foldersRouter.delete(
+  '/folders/:folderId/avatar',
+  requireAuth,
+  FolderController.removeAvatar
+)
+foldersRouter.get('/folders/:folderId/avatar', FolderController.getAvatar)
+
+foldersRouter.post(
+  '/folders/:folderId/cover',
+  requireAuth,
+  uploadSingleFile,
+  FolderController.uploadCover
+)
+foldersRouter.delete(
+  '/folders/:folderId/cover',
+  requireAuth,
+  FolderController.removeCover
+)
+foldersRouter.get('/folders/:folderId/cover', FolderController.getCover)

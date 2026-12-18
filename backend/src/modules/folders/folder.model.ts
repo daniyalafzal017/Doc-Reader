@@ -114,6 +114,8 @@ async function hydrateFoldersBatch(
       id: f.id,
       workspaceId: f.workspace_id,
       name: f.name,
+      avatar: f.avatar || '',
+      coverImage: f.cover_image || '',
       description: f.description || '',
       isPrivate: f.is_private,
       createdAt: f.created_at,
@@ -380,6 +382,26 @@ export const FolderModel = {
         input.description ?? null,
         input.isPrivate ?? null,
       ]
+    )
+    return res.rows[0] || null
+  },
+
+  async updateImage(
+    folderId: string,
+    kind: 'avatar' | 'cover',
+    publicUrl: string | null,
+    storageKey: string | null
+  ): Promise<FolderRow | null> {
+    const urlCol = kind === 'avatar' ? 'avatar' : 'cover_image'
+    const keyCol = kind === 'avatar' ? 'avatar_storage_key' : 'cover_storage_key'
+    const res = await query<FolderRow>(
+      `UPDATE folders
+       SET ${urlCol} = $2,
+           ${keyCol} = $3,
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [folderId, publicUrl, storageKey]
     )
     return res.rows[0] || null
   },

@@ -32,8 +32,8 @@ export const Logo: FC<LogoProps> = ({
 
   return (
     <div className={cn('flex items-center gap-3 select-none', className)}>
-      <div className={cn('relative flex items-center justify-center rounded-xl bg-gradient-to-tr from-primary via-indigo-600 to-accent p-0.5 shadow-glow-primary', iconSize)}>
-        <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-background/90 backdrop-blur-md">
+      <div className={cn('relative flex items-center justify-center rounded-xl bg-gradient-to-tr from-primary via-primary-hover to-accent p-0.5 shadow-glow-primary', iconSize)}>
+        <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-card">
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -55,7 +55,7 @@ export const Logo: FC<LogoProps> = ({
       <div className="flex flex-col">
         <div className="flex items-center gap-2">
           <span className={cn('font-extrabold tracking-tight', textSize)}>
-            <span className="bg-gradient-to-r from-primary via-sky-400 to-accent bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-primary via-primary-hover to-accent bg-clip-text text-transparent">
               Intelli
             </span>{' '}
             <span className="text-foreground">Docs</span>

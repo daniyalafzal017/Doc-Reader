@@ -114,6 +114,7 @@ export interface WorkspaceFolder {
   workspaceId: string
   name: string
   avatar?: string
+  coverImage?: string
   description: string
   isPrivate: boolean
   createdAt: string
@@ -150,6 +151,7 @@ export interface Workspace {
   slug: string
   description: string
   avatar: string
+  coverImage?: string
   iconName: string
   color: WorkspaceColorTheme
   plan: string

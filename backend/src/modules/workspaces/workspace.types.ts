@@ -10,6 +10,10 @@ export interface WorkspaceRow {
   plan: string
   icon_name: string
   color_index: number
+  avatar?: string | null
+  avatar_storage_key?: string | null
+  cover_image?: string | null
+  cover_storage_key?: string | null
   storage_quota_bytes: string
   storage_used_bytes: string
   created_at: string
@@ -33,6 +37,7 @@ export interface WorkspaceDto {
   slug: string
   description: string
   avatar: string
+  coverImage?: string
   iconName: string
   color: WorkspaceColorTheme
   plan: string

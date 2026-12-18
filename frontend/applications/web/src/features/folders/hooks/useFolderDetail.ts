@@ -134,6 +134,38 @@ export const useFolderDetail = (
     onSuccess: invalidateFolderScope,
   })
 
+  const uploadFolderAvatarMutation = useMutation({
+    mutationFn: (file: File) => {
+      if (!folderId) throw new Error('No folder selected')
+      return folderService.uploadFolderAvatar(folderId, file)
+    },
+    onSuccess: invalidateFolderScope,
+  })
+
+  const removeFolderAvatarMutation = useMutation({
+    mutationFn: () => {
+      if (!folderId) throw new Error('No folder selected')
+      return folderService.removeFolderAvatar(folderId)
+    },
+    onSuccess: invalidateFolderScope,
+  })
+
+  const uploadFolderCoverMutation = useMutation({
+    mutationFn: (file: File) => {
+      if (!folderId) throw new Error('No folder selected')
+      return folderService.uploadFolderCover(folderId, file)
+    },
+    onSuccess: invalidateFolderScope,
+  })
+
+  const removeFolderCoverMutation = useMutation({
+    mutationFn: () => {
+      if (!folderId) throw new Error('No folder selected')
+      return folderService.removeFolderCover(folderId)
+    },
+    onSuccess: invalidateFolderScope,
+  })
+
   return {
     folder: folderQuery.data || null,
     documents: documentsQuery.data?.data || [],
@@ -157,6 +189,14 @@ export const useFolderDetail = (
     isUpdatingFolder: updateFolderMutation.isPending,
     deleteFolder: deleteFolderMutation.mutateAsync,
     isDeletingFolder: deleteFolderMutation.isPending,
+    uploadFolderAvatar: uploadFolderAvatarMutation.mutateAsync,
+    isUploadingFolderAvatar: uploadFolderAvatarMutation.isPending,
+    removeFolderAvatar: removeFolderAvatarMutation.mutateAsync,
+    isRemovingFolderAvatar: removeFolderAvatarMutation.isPending,
+    uploadFolderCover: uploadFolderCoverMutation.mutateAsync,
+    isUploadingFolderCover: uploadFolderCoverMutation.isPending,
+    removeFolderCover: removeFolderCoverMutation.mutateAsync,
+    isRemovingFolderCover: removeFolderCoverMutation.isPending,
   }
 }
 

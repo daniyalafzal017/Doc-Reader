@@ -49,7 +49,7 @@ export const AdminNavbar: FC<AdminNavbarProps> = ({
         <Tooltip content={isSidebarCollapsed ? 'Open Sidebar' : 'Collapse Sidebar'}>
           <button
             onClick={toggleSidebar}
-            className="h-9 w-9 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-all shrink-0"
+            className="h-9 w-9 rounded-lg border border-border bg-card text-foreground/80 hover:text-foreground hover:bg-muted flex items-center justify-center transition-all shrink-0"
             title={isSidebarCollapsed ? 'Open Sidebar' : 'Collapse Sidebar'}
           >
             <PanelLeftClose
@@ -115,7 +115,7 @@ export const AdminNavbar: FC<AdminNavbarProps> = ({
 
         <button
           onClick={onRunHealthCheck}
-          className="h-9 w-9 rounded-lg border border-border/60 bg-card/60 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors relative"
+          className="h-9 w-9 rounded-lg border border-border bg-card text-foreground/80 hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors relative"
           title="Run Diagnostics"
         >
           <Bell className="h-4 w-4" />

@@ -42,19 +42,19 @@
 
   /* Muted Text and Backdrops */
   --muted: oklch(94.5% 0.004 240);
-  --muted-foreground: oklch(55% 0.009 106.7);
+  --muted-foreground: oklch(42% 0.015 240);
 
   /* Accent - Vibrant Sky & Cyan Aura */
-  --accent: oklch(78% 0.12 220);
-  --accent-foreground: oklch(20% 0.04 235);
+  --accent: oklch(58% 0.15 215);
+  --accent-foreground: oklch(100% 0 0);
 
   /* Destructive Red */
   --destructive: oklch(60% 0.22 25);
   --destructive-foreground: oklch(100% 0 0);
 
   /* Borders & Inputs */
-  --border: oklch(90% 0.006 240);
-  --input: oklch(90% 0.006 240);
+  --border: oklch(86% 0.008 240);
+  --input: oklch(86% 0.008 240);
   --ring: oklch(62% 0.16 235);
 
   /* Brand Scale */

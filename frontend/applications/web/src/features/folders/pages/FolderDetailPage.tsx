@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
+  Camera,
   Folder,
   FileText,
+  Image as ImageIcon,
   UploadCloud,
   Plus,
   Search,
@@ -39,6 +41,7 @@ import {
   FileViewerModal,
   LoadMorePagination,
   Thumbnail,
+  ImageCropperModal,
   type FileViewerFile,
   type ViewMode,
   type TableColumn,
@@ -84,6 +87,8 @@ export const FolderDetailPage: FC = () => {
   }>()
   const navigate = useNavigate()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const folderAvatarInputRef = useRef<HTMLInputElement | null>(null)
+  const folderCoverInputRef = useRef<HTMLInputElement | null>(null)
   const { user } = useAuthStore()
 
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
@@ -117,6 +122,10 @@ export const FolderDetailPage: FC = () => {
   const [editFolderPrivate, setEditFolderPrivate] = useState(false)
   const [editFolderError, setEditFolderError] = useState<string | null>(null)
   const [showDeleteFolderDialog, setShowDeleteFolderDialog] = useState(false)
+  const [cropTarget, setCropTarget] = useState<{
+    kind: 'avatar' | 'cover'
+    file: File
+  } | null>(null)
   const [activeTab, setActiveTab] = useState<'files' | 'ai'>('files')
   const progressByDocId = useOcrProgressStore((s) => s.progressByDocId)
 
@@ -150,6 +159,14 @@ export const FolderDetailPage: FC = () => {
     isUpdatingFolder,
     deleteFolder,
     isDeletingFolder,
+    uploadFolderAvatar,
+    isUploadingFolderAvatar,
+    removeFolderAvatar,
+    isRemovingFolderAvatar,
+    uploadFolderCover,
+    isUploadingFolderCover,
+    removeFolderCover,
+    isRemovingFolderCover,
   } = useFolderDetail(folderId, {
     docsParams: {
       page: 1,
@@ -197,6 +214,65 @@ export const FolderDetailPage: FC = () => {
         canDeleteFiles: false,
         canViewFiles: true,
       }
+
+  const handleFolderImagePicked =
+    (kind: 'avatar' | 'cover') => (e: ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0]
+      e.target.value = ''
+      if (!file) return
+      setCropTarget({ kind, file })
+    }
+
+  const handleConfirmCroppedFolderImage = async (croppedFile: File) => {
+    if (!cropTarget) return
+    const currentKind = cropTarget.kind
+    setActionBanner(null)
+    try {
+      if (currentKind === 'avatar') {
+        await uploadFolderAvatar(croppedFile)
+        setActionBanner({
+          type: 'success',
+          text: 'Cropped folder image saved to Neon Object Storage.',
+        })
+      } else {
+        await uploadFolderCover(croppedFile)
+        setActionBanner({
+          type: 'success',
+          text: 'Cropped folder cover saved to Neon Object Storage.',
+        })
+      }
+      setCropTarget(null)
+    } catch (err: unknown) {
+      setActionBanner({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : `Failed to upload folder ${currentKind}.`,
+      })
+    }
+  }
+
+  const handleRemoveFolderImage = async (kind: 'avatar' | 'cover') => {
+    setActionBanner(null)
+    try {
+      if (kind === 'avatar') {
+        await removeFolderAvatar()
+        setActionBanner({ type: 'success', text: 'Folder image removed.' })
+      } else {
+        await removeFolderCover()
+        setActionBanner({ type: 'success', text: 'Folder cover removed.' })
+      }
+    } catch (err: unknown) {
+      setActionBanner({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : `Failed to remove folder ${kind}.`,
+      })
+    }
+  }
 
   const handleTriggerFilePicker = () => {
     fileInputRef.current?.click()
@@ -604,6 +680,20 @@ export const FolderDetailPage: FC = () => {
         className="hidden"
         onChange={(e) => void handleFileSelected(e)}
       />
+      <input
+        ref={folderAvatarInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleFolderImagePicked('avatar')}
+      />
+      <input
+        ref={folderCoverInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleFolderImagePicked('cover')}
+      />
 
       {actionBanner && (
         <div
@@ -623,15 +713,72 @@ export const FolderDetailPage: FC = () => {
         </div>
       )}
 
+      {/* Optional Folder Cover Banner */}
+      {folder.coverImage && (
+        <div className="relative h-28 sm:h-36 w-full rounded-2xl overflow-hidden border border-border/60 bg-muted shadow-xs">
+          <img
+            src={folder.coverImage}
+            alt={`${folder.name} cover`}
+            className="h-full w-full object-cover"
+          />
+          {permissions.canManageFolder && (
+            <div className="absolute top-3 right-3 flex items-center gap-2">
+              <ThemeButton
+                type="button"
+                variant="outline"
+                size="sm"
+                className="bg-background/90 backdrop-blur-sm h-7 text-xs"
+                isLoading={isUploadingFolderCover}
+                leftIcon={<Camera className="h-3 w-3" />}
+                onClick={() => folderCoverInputRef.current?.click()}
+              >
+                Change Cover
+              </ThemeButton>
+              <ThemeButton
+                type="button"
+                variant="destructive"
+                size="sm"
+                className="h-7 text-xs"
+                isLoading={isRemovingFolderCover}
+                leftIcon={<Trash2 className="h-3 w-3" />}
+                onClick={() => void handleRemoveFolderImage('cover')}
+              >
+                Remove
+              </ThemeButton>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Folder Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/40">
         <div>
           <div className="flex items-start gap-3">
-            <div className="h-10 w-10 rounded-xl bg-muted/60 text-muted-foreground flex items-center justify-center shrink-0 border border-border/60">
-              {folder.isPrivate ? (
-                <Lock className="h-5 w-5" />
-              ) : (
-                <Folder className="h-5 w-5" />
+            <div className="relative shrink-0">
+              <div className="h-12 w-12 rounded-xl overflow-hidden bg-muted/60 text-muted-foreground flex items-center justify-center border border-border/60">
+                {folder.avatar ? (
+                  <img
+                    src={folder.avatar}
+                    alt={folder.name}
+                    className="h-full w-full object-cover"
+                  />
+                ) : folder.isPrivate ? (
+                  <Lock className="h-5 w-5" />
+                ) : (
+                  <Folder className="h-5 w-5" />
+                )}
+              </div>
+              {permissions.canManageFolder && (
+                <button
+                  type="button"
+                  onClick={() => folderAvatarInputRef.current?.click()}
+                  disabled={isUploadingFolderAvatar}
+                  title="Upload & crop folder image"
+                  aria-label="Upload & crop folder image"
+                  className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-primary text-primary-foreground border border-card flex items-center justify-center shadow-xs hover:opacity-90"
+                >
+                  <Camera className="h-2.5 w-2.5" />
+                </button>
               )}
             </div>
             <div>
@@ -999,6 +1146,59 @@ export const FolderDetailPage: FC = () => {
                   onCheckedChange={setEditFolderPrivate}
                 />
               </div>
+
+              <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3">
+                <div className="text-xs font-semibold text-foreground">
+                  Folder Images (Cropped Dimensions)
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ThemeButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Camera className="h-3.5 w-3.5" />}
+                    isLoading={isUploadingFolderAvatar}
+                    onClick={() => folderAvatarInputRef.current?.click()}
+                  >
+                    {folder.avatar ? 'Change Folder Image' : 'Upload Folder Image'}
+                  </ThemeButton>
+                  {folder.avatar && (
+                    <ThemeButton
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      isLoading={isRemovingFolderAvatar}
+                      onClick={() => void handleRemoveFolderImage('avatar')}
+                      className="text-destructive"
+                    >
+                      Remove Image
+                    </ThemeButton>
+                  )}
+                  <ThemeButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<ImageIcon className="h-3.5 w-3.5" />}
+                    isLoading={isUploadingFolderCover}
+                    onClick={() => folderCoverInputRef.current?.click()}
+                  >
+                    {folder.coverImage ? 'Change Cover' : 'Upload Cover'}
+                  </ThemeButton>
+                  {folder.coverImage && (
+                    <ThemeButton
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      isLoading={isRemovingFolderCover}
+                      onClick={() => void handleRemoveFolderImage('cover')}
+                      className="text-destructive"
+                    >
+                      Remove Cover
+                    </ThemeButton>
+                  )}
+                </div>
+              </div>
+
               <DialogFooter className="pt-2">
                 <ThemeButton
                   type="button"
@@ -1187,6 +1387,29 @@ export const FolderDetailPage: FC = () => {
           </DialogContent>
         </Dialog.Portal>
       </Dialog.Root>
+
+      {/* Reusable Image Cropper Modal (stores ONLY cropped dimensions) */}
+      <ImageCropperModal
+        open={Boolean(cropTarget)}
+        imageFile={cropTarget?.file || null}
+        title={
+          cropTarget?.kind === 'avatar'
+            ? 'Crop Folder Image'
+            : 'Crop Folder Cover'
+        }
+        description={
+          cropTarget?.kind === 'avatar'
+            ? 'Frame your 512×512 folder icon. Only the cropped dimensions will be stored.'
+            : 'Frame your 1200×400 folder cover banner. Only the cropped dimensions will be stored.'
+        }
+        aspect={cropTarget?.kind === 'cover' ? 3 : 1}
+        cropShape="rect"
+        outputWidth={cropTarget?.kind === 'cover' ? 1200 : 512}
+        outputHeight={cropTarget?.kind === 'cover' ? 400 : 512}
+        isSubmitting={isUploadingFolderAvatar || isUploadingFolderCover}
+        onCancel={() => setCropTarget(null)}
+        onCropComplete={handleConfirmCroppedFolderImage}
+      />
     </div>
   )
 }

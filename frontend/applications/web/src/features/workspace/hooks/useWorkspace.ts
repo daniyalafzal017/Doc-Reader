@@ -159,6 +159,45 @@ export const useWorkspace = (workspaceId?: string) => {
     },
   })
 
+  const invalidateWorkspaceScope = () => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.workspaces.detail(workspaceId, user?.id),
+    })
+  }
+
+  const uploadAvatarMutation = useMutation({
+    mutationFn: (file: File) => {
+      if (!workspaceId) throw new Error('No workspace selected')
+      return workspaceService.uploadWorkspaceAvatar(workspaceId, file)
+    },
+    onSuccess: invalidateWorkspaceScope,
+  })
+
+  const removeAvatarMutation = useMutation({
+    mutationFn: () => {
+      if (!workspaceId) throw new Error('No workspace selected')
+      return workspaceService.removeWorkspaceAvatar(workspaceId)
+    },
+    onSuccess: invalidateWorkspaceScope,
+  })
+
+  const uploadCoverMutation = useMutation({
+    mutationFn: (file: File) => {
+      if (!workspaceId) throw new Error('No workspace selected')
+      return workspaceService.uploadWorkspaceCover(workspaceId, file)
+    },
+    onSuccess: invalidateWorkspaceScope,
+  })
+
+  const removeCoverMutation = useMutation({
+    mutationFn: () => {
+      if (!workspaceId) throw new Error('No workspace selected')
+      return workspaceService.removeWorkspaceCover(workspaceId)
+    },
+    onSuccess: invalidateWorkspaceScope,
+  })
+
   const workspace = currentWorkspaceQuery.data || null
 
   return {
@@ -169,5 +208,13 @@ export const useWorkspace = (workspaceId?: string) => {
     totalFiles: workspace?.filesCount || 0,
     createFolder: createFolderMutation.mutateAsync,
     isCreatingFolder: createFolderMutation.isPending,
+    uploadWorkspaceAvatar: uploadAvatarMutation.mutateAsync,
+    isUploadingAvatar: uploadAvatarMutation.isPending,
+    removeWorkspaceAvatar: removeAvatarMutation.mutateAsync,
+    isRemovingAvatar: removeAvatarMutation.isPending,
+    uploadWorkspaceCover: uploadCoverMutation.mutateAsync,
+    isUploadingCover: uploadCoverMutation.isPending,
+    removeWorkspaceCover: removeCoverMutation.mutateAsync,
+    isRemovingCover: removeCoverMutation.isPending,
   }
 }

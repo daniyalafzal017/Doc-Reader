@@ -59,4 +59,40 @@ export const workspaceService = {
       payload
     )
   },
+
+  uploadWorkspaceAvatar: async (
+    workspaceId: string,
+    file: File
+  ): Promise<Workspace> => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return apiClient.postFormData<Workspace>(
+      API_ENDPOINTS.WORKSPACES.AVATAR_UPLOAD(workspaceId),
+      formData
+    )
+  },
+
+  removeWorkspaceAvatar: async (workspaceId: string): Promise<Workspace> => {
+    return apiClient.delete<Workspace>(
+      API_ENDPOINTS.WORKSPACES.AVATAR_DELETE(workspaceId)
+    )
+  },
+
+  uploadWorkspaceCover: async (
+    workspaceId: string,
+    file: File
+  ): Promise<Workspace> => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return apiClient.postFormData<Workspace>(
+      API_ENDPOINTS.WORKSPACES.COVER_UPLOAD(workspaceId),
+      formData
+    )
+  },
+
+  removeWorkspaceCover: async (workspaceId: string): Promise<Workspace> => {
+    return apiClient.delete<Workspace>(
+      API_ENDPOINTS.WORKSPACES.COVER_DELETE(workspaceId)
+    )
+  },
 }

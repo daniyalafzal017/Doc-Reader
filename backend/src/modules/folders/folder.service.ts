@@ -1,11 +1,20 @@
 import { cache } from '../../config/redis.js'
-import { getPresignedDownloadUrl } from '../../config/storage.js'
+import {
+  deleteObject,
+  getObjectBuffer,
+  getPresignedDownloadUrl,
+} from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
 import {
   hasFolderPermission,
   type FolderPermissionSet,
 } from '../../shared/constants/roles.js'
 import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
+import {
+  storeEntityImage,
+  type EntityImageKind,
+  type UploadedImageFile,
+} from '../../utils/imageUpload.js'
 import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { NotificationService } from '../notifications/notification.service.js'
 import { UserModel } from '../users/user.model.js'
@@ -388,5 +397,77 @@ export const FolderService = {
     }).catch(() => {})
 
     return { success: true }
+  },
+
+  async uploadFolderImage(
+    folderId: string,
+    kind: EntityImageKind,
+    file: UploadedImageFile | undefined,
+    originBaseUrl: string,
+    actingUserId?: string
+  ): Promise<FolderDto> {
+    const folder = await assertFolderPermission(
+      folderId,
+      actingUserId,
+      'canManageFolder',
+      'Only the folder creator can update folder images.'
+    )
+
+    const previousKey =
+      kind === 'avatar' ? folder.avatar_storage_key : folder.cover_storage_key
+    const { publicUrl, storageKey } = await storeEntityImage({
+      prefix: 'folders',
+      entityId: folderId,
+      kind,
+      file,
+      originBaseUrl,
+      apiPath: `/api/folders/${folderId}/${kind}`,
+      previousStorageKey: previousKey,
+    })
+
+    await FolderModel.updateImage(folderId, kind, publicUrl, storageKey)
+    await cache.delByPrefix('folders:')
+    await cache.delByPrefix('workspaces:')
+    return (await FolderModel.findById(folderId, actingUserId))!
+  },
+
+  async removeFolderImage(
+    folderId: string,
+    kind: EntityImageKind,
+    actingUserId?: string
+  ): Promise<FolderDto> {
+    const folder = await assertFolderPermission(
+      folderId,
+      actingUserId,
+      'canManageFolder',
+      'Only the folder creator can remove folder images.'
+    )
+
+    const previousKey =
+      kind === 'avatar' ? folder.avatar_storage_key : folder.cover_storage_key
+    if (previousKey) {
+      await deleteObject(previousKey).catch(() => {})
+    }
+
+    await FolderModel.updateImage(folderId, kind, null, null)
+    await cache.delByPrefix('folders:')
+    await cache.delByPrefix('workspaces:')
+    return (await FolderModel.findById(folderId, actingUserId))!
+  },
+
+  async getFolderImageBuffer(
+    folderId: string,
+    kind: EntityImageKind
+  ): Promise<{ buffer: Buffer; contentType: string }> {
+    const folder = await FolderModel.findRawById(folderId)
+    if (!folder) throw new HttpError(404, `Folder not found: ${folderId}`)
+
+    const key =
+      kind === 'avatar' ? folder.avatar_storage_key : folder.cover_storage_key
+    if (!key) {
+      throw new HttpError(404, `No ${kind} image stored for folder ${folderId}`)
+    }
+
+    return getObjectBuffer(key)
   },
 }

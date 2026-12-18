@@ -1,6 +1,12 @@
 import { cache } from '../../config/redis.js'
+import { deleteObject, getObjectBuffer } from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
 import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
+import {
+  storeEntityImage,
+  type EntityImageKind,
+  type UploadedImageFile,
+} from '../../utils/imageUpload.js'
 import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { NotificationService } from '../notifications/notification.service.js'
 import { UserModel } from '../users/user.model.js'
@@ -225,5 +231,97 @@ export const WorkspaceService = {
     await WorkspaceModel.removeMember(workspaceId, userId)
     await cache.delByPrefix('workspaces:')
     return { success: true, message: `Left workspace "${ws.name}".` }
+  },
+
+  async uploadWorkspaceImage(
+    workspaceId: string,
+    kind: EntityImageKind,
+    file: UploadedImageFile | undefined,
+    originBaseUrl: string,
+    actingUserId?: string
+  ): Promise<WorkspaceDto> {
+    const raw = await WorkspaceModel.findRawById(workspaceId)
+    if (!raw) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
+
+    const ws = await WorkspaceModel.findById(workspaceId, actingUserId)
+    if (
+      actingUserId &&
+      ws &&
+      ws.ownerId !== actingUserId &&
+      ws.currentUserRole !== 'creator' &&
+      ws.currentUserRole !== 'admin'
+    ) {
+      throw new HttpError(
+        403,
+        'Only workspace creators or admins can update workspace images.'
+      )
+    }
+
+    const previousKey =
+      kind === 'avatar' ? raw.avatar_storage_key : raw.cover_storage_key
+    const { publicUrl, storageKey } = await storeEntityImage({
+      prefix: 'workspaces',
+      entityId: workspaceId,
+      kind,
+      file,
+      originBaseUrl,
+      apiPath: `/api/workspaces/${workspaceId}/${kind}`,
+      previousStorageKey: previousKey,
+    })
+
+    await WorkspaceModel.updateImage(workspaceId, kind, publicUrl, storageKey)
+    await cache.delByPrefix('workspaces:')
+    await cache.delByPrefix('folders:')
+    return (await WorkspaceModel.findById(workspaceId, actingUserId))!
+  },
+
+  async removeWorkspaceImage(
+    workspaceId: string,
+    kind: EntityImageKind,
+    actingUserId?: string
+  ): Promise<WorkspaceDto> {
+    const raw = await WorkspaceModel.findRawById(workspaceId)
+    if (!raw) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
+
+    const ws = await WorkspaceModel.findById(workspaceId, actingUserId)
+    if (
+      actingUserId &&
+      ws &&
+      ws.ownerId !== actingUserId &&
+      ws.currentUserRole !== 'creator' &&
+      ws.currentUserRole !== 'admin'
+    ) {
+      throw new HttpError(
+        403,
+        'Only workspace creators or admins can remove workspace images.'
+      )
+    }
+
+    const previousKey =
+      kind === 'avatar' ? raw.avatar_storage_key : raw.cover_storage_key
+    if (previousKey) {
+      await deleteObject(previousKey).catch(() => {})
+    }
+
+    await WorkspaceModel.updateImage(workspaceId, kind, null, null)
+    await cache.delByPrefix('workspaces:')
+    await cache.delByPrefix('folders:')
+    return (await WorkspaceModel.findById(workspaceId, actingUserId))!
+  },
+
+  async getWorkspaceImageBuffer(
+    workspaceId: string,
+    kind: EntityImageKind
+  ): Promise<{ buffer: Buffer; contentType: string }> {
+    const raw = await WorkspaceModel.findRawById(workspaceId)
+    if (!raw) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
+
+    const key =
+      kind === 'avatar' ? raw.avatar_storage_key : raw.cover_storage_key
+    if (!key) {
+      throw new HttpError(404, `No ${kind} image stored for workspace ${workspaceId}`)
+    }
+
+    return getObjectBuffer(key)
   },
 }

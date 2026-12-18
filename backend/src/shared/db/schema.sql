@@ -149,6 +149,16 @@ ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS cover_image TEXT;
 ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS avatar_storage_key TEXT;
 ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS cover_storage_key TEXT;
 
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS avatar TEXT;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS avatar_storage_key TEXT;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS cover_image TEXT;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS cover_storage_key TEXT;
+
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS avatar TEXT;
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS avatar_storage_key TEXT;
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS cover_image TEXT;
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS cover_storage_key TEXT;
+
 -- ==============================================================================
 -- AI Document Analyses & LangChain Hybrid Vector + Full-Text RAG Chunks
 -- ==============================================================================

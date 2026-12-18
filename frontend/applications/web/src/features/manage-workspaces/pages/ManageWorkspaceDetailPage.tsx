@@ -1,9 +1,8 @@
-import { useState, type FC } from "react";
+import { useRef, useState, type ChangeEvent, type FC } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
-  Layers,
-  Sparkles,
-  ShieldCheck,
+  Camera,
+  Image as ImageIcon,
   Folder,
   Lock,
   ArrowRight,
@@ -21,9 +20,11 @@ import {
   RoleBadge,
   DeleteConfirmationDialog,
   LeaveConfirmationDialog,
+  ImageCropperModal,
   Spinner,
 } from "@packages/library";
 import { useManageWorkspaceDetail } from "../hooks/useManageWorkspaces";
+import { WorkspaceEmblem } from "../../workspace/components/WorkspaceEmblem";
 import {
   useWorkspaceFolders,
   useWorkspaceMembers,
@@ -49,7 +50,22 @@ export const ManageWorkspaceDetailPage: FC = () => {
     isDeleting,
     leaveWorkspace,
     isLeaving,
+    uploadAvatar,
+    isUploadingAvatar,
+    removeAvatar,
+    isRemovingAvatar,
+    uploadCover,
+    isUploadingCover,
+    removeCover,
+    isRemovingCover,
   } = useManageWorkspaceDetail(workspaceId);
+
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const [cropTarget, setCropTarget] = useState<{
+    kind: "avatar" | "cover";
+    file: File;
+  } | null>(null);
 
   const {
     folders,
@@ -104,12 +120,58 @@ export const ManageWorkspaceDetailPage: FC = () => {
   }
 
   const isCreator = workspace.currentUserRole === "creator";
-  const WsIcon =
-    workspace.iconName === "Sparkles"
-      ? Sparkles
-      : workspace.iconName === "ShieldCheck"
-        ? ShieldCheck
-        : Layers;
+  const canEditImages =
+    isCreator || workspace.currentUserRole === "admin" || workspace.ownerId === user?.id;
+
+  const handleImagePicked = (kind: "avatar" | "cover") => (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setCropTarget({ kind, file });
+  };
+
+  const handleConfirmCroppedImage = async (croppedFile: File) => {
+    if (!cropTarget) return;
+    const currentKind = cropTarget.kind;
+    try {
+      if (currentKind === "avatar") {
+        await uploadAvatar(croppedFile);
+        setStatusMessage({
+          type: "success",
+          text: "Cropped workspace emblem saved to Neon Object Storage.",
+        });
+      } else {
+        await uploadCover(croppedFile);
+        setStatusMessage({
+          type: "success",
+          text: "Cropped workspace cover saved to Neon Object Storage.",
+        });
+      }
+      setCropTarget(null);
+    } catch (err: unknown) {
+      setStatusMessage({
+        type: "error",
+        text: err instanceof Error ? err.message : `Failed to upload workspace ${currentKind}.`,
+      });
+    }
+  };
+
+  const handleRemoveImage = async (kind: "avatar" | "cover") => {
+    try {
+      if (kind === "avatar") {
+        await removeAvatar();
+        setStatusMessage({ type: "success", text: "Workspace emblem removed." });
+      } else {
+        await removeCover();
+        setStatusMessage({ type: "success", text: "Workspace cover removed." });
+      }
+    } catch (err: unknown) {
+      setStatusMessage({
+        type: "error",
+        text: err instanceof Error ? err.message : `Failed to remove workspace ${kind}.`,
+      });
+    }
+  };
 
   const handleDelete = async () => {
     try {
@@ -170,13 +232,90 @@ export const ManageWorkspaceDetailPage: FC = () => {
       )}
 
       {/* Main Workspace Banner Card */}
-      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-6">
+      <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleImagePicked("avatar")}
+        />
+        <input
+          ref={coverInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleImagePicked("cover")}
+        />
+
+        {/* Workspace Cover Banner */}
+        <div className="relative h-32 sm:h-40 w-full bg-muted overflow-hidden border-b border-border/60">
+          {workspace.coverImage ? (
+            <img
+              src={workspace.coverImage}
+              alt={`${workspace.name} cover`}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="h-full w-full bg-primary/10 flex flex-col items-center justify-center text-muted-foreground gap-1">
+              <ImageIcon className="h-6 w-6 opacity-40" />
+              <span className="text-[11px] font-medium">No workspace cover banner set</span>
+            </div>
+          )}
+
+          {canEditImages && (
+            <div className="absolute top-3 right-3 flex items-center gap-2">
+              <ThemeButton
+                type="button"
+                variant="outline"
+                size="sm"
+                className="bg-background/90 backdrop-blur-sm h-8 text-xs"
+                isLoading={isUploadingCover}
+                loadingText="Uploading..."
+                leftIcon={<Camera className="h-3.5 w-3.5" />}
+                onClick={() => coverInputRef.current?.click()}
+              >
+                {workspace.coverImage ? "Change Cover" : "Upload Cover"}
+              </ThemeButton>
+              {workspace.coverImage && (
+                <ThemeButton
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="h-8 text-xs"
+                  isLoading={isRemovingCover}
+                  leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                  onClick={() => void handleRemoveImage("cover")}
+                >
+                  Remove
+                </ThemeButton>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="p-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="flex items-start gap-4">
-            <div
-              className={`h-14 w-14 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-md ${workspace.color.gradient}`}
-            >
-              <WsIcon className="h-7 w-7 stroke-[2.2]" />
+            <div className="relative shrink-0">
+              <WorkspaceEmblem
+                name={workspace.name}
+                avatar={workspace.avatar}
+                iconName={workspace.iconName}
+                size="lg"
+              />
+              {canEditImages && (
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={isUploadingAvatar}
+                  title="Upload & crop workspace image"
+                  aria-label="Upload & crop workspace image"
+                  className="absolute -bottom-1 -right-1 h-6 w-6 rounded-full bg-primary text-primary-foreground border-2 border-card flex items-center justify-center shadow-sm hover:opacity-90"
+                >
+                  <Camera className="h-3 w-3" />
+                </button>
+              )}
             </div>
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
@@ -184,6 +323,18 @@ export const ManageWorkspaceDetailPage: FC = () => {
                   {workspace.name}
                 </h1>
                 <RoleBadge role={workspace.currentUserRole || 'member'} size="md" />
+                {canEditImages && workspace.avatar && (
+                  <ThemeButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    isLoading={isRemovingAvatar}
+                    onClick={() => void handleRemoveImage("avatar")}
+                    className="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                  >
+                    Remove emblem
+                  </ThemeButton>
+                )}
               </div>
               <p className="text-xs text-muted-foreground mt-1 max-w-2xl leading-relaxed">
                 {workspace.description}
@@ -286,6 +437,7 @@ export const ManageWorkspaceDetailPage: FC = () => {
             </span>
           </div>
         </div>
+        </div>
       </div>
 
       {/* SECTION 1: Accessible Folders (Paginated) */}
@@ -336,8 +488,14 @@ export const ManageWorkspaceDetailPage: FC = () => {
                   >
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <div className="h-10 w-10 rounded-xl bg-muted/80 text-muted-foreground flex items-center justify-center group-hover:scale-105 transition-transform group-hover:text-foreground">
-                          {folder.isPrivate ? (
+                        <div className="h-10 w-10 rounded-xl bg-muted/80 border border-border/60 overflow-hidden text-muted-foreground flex items-center justify-center group-hover:scale-105 transition-transform group-hover:text-foreground">
+                          {folder.avatar ? (
+                            <img
+                              src={folder.avatar}
+                              alt={folder.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : folder.isPrivate ? (
                             <Lock className="h-4 w-4" />
                           ) : (
                             <Folder className="h-4 w-4" />
@@ -489,6 +647,29 @@ export const ManageWorkspaceDetailPage: FC = () => {
         itemName={workspace.name}
         itemType="workspace"
         isLoading={isLeaving}
+      />
+
+      {/* Reusable Image Cropper Modal (stores ONLY cropped dimensions) */}
+      <ImageCropperModal
+        open={Boolean(cropTarget)}
+        imageFile={cropTarget?.file || null}
+        title={
+          cropTarget?.kind === "avatar"
+            ? "Crop Workspace Emblem"
+            : "Crop Workspace Cover"
+        }
+        description={
+          cropTarget?.kind === "avatar"
+            ? "Frame your 512×512 workspace emblem. Only the cropped dimensions will be stored."
+            : "Frame your 1200×400 workspace cover banner. Only the cropped dimensions will be stored."
+        }
+        aspect={cropTarget?.kind === "cover" ? 3 : 1}
+        cropShape="rect"
+        outputWidth={cropTarget?.kind === "cover" ? 1200 : 512}
+        outputHeight={cropTarget?.kind === "cover" ? 400 : 512}
+        isSubmitting={isUploadingAvatar || isUploadingCover}
+        onCancel={() => setCropTarget(null)}
+        onCropComplete={handleConfirmCroppedImage}
       />
     </div>
   );

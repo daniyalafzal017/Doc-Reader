@@ -51,9 +51,9 @@ export const ThemeButton = React.forwardRef<HTMLButtonElement, ThemeButtonProps>
           variant === 'primary' &&
             'bg-gradient-to-r from-primary to-primary-hover text-primary-foreground shadow-glow-primary',
           variant === 'admin' &&
-            'bg-gradient-to-r from-primary via-sky-500 to-accent text-primary-foreground shadow-glow-primary border-none',
+            'bg-gradient-to-r from-primary via-primary-hover to-accent text-primary-foreground shadow-glow-primary border-none',
           variant === 'glow' &&
-            'bg-gradient-to-r from-sky-400 via-primary to-accent text-primary-foreground shadow-glow-primary',
+            'bg-gradient-to-r from-primary via-primary-hover to-accent text-primary-foreground shadow-glow-primary',
           className
         )}
         {...props}

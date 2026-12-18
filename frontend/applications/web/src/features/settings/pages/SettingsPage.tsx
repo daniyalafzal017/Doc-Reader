@@ -1,24 +1,63 @@
-import { useEffect, useState, type FC, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
+  Camera,
+  Image as ImageIcon,
+  Layers,
   Settings,
   Shield,
   Cpu,
   Save,
   CheckCircle2,
+  Trash2,
   Users,
 } from 'lucide-react'
-import { ThemeButton, ThemeInput, ThemeAvatar, RoleBadge, Spinner } from '@packages/library'
+import {
+  ThemeButton,
+  ThemeInput,
+  ThemeAvatar,
+  RoleBadge,
+  Spinner,
+  ImageCropperModal,
+} from '@packages/library'
 import { useSettings } from '../hooks/useSettings'
-import { useWorkspaceMembers, useWorkspaces } from '../../workspace/hooks/useWorkspace'
+import {
+  useWorkspace,
+  useWorkspaceMembers,
+  useWorkspaces,
+} from '../../workspace/hooks/useWorkspace'
 import { PaginationControls } from '../../../components/common/PaginationControls'
 
 export const SettingsPage: FC = () => {
   const navigate = useNavigate()
   const { workspaces } = useWorkspaces({ page: 1, limit: 10 })
   const workspace = workspaces[0]
+  const {
+    uploadWorkspaceAvatar,
+    isUploadingAvatar,
+    removeWorkspaceAvatar,
+    isRemovingAvatar,
+    uploadWorkspaceCover,
+    isUploadingCover,
+    removeWorkspaceCover,
+    isRemovingCover,
+  } = useWorkspace(workspace?.id)
   const { settings, availableModels, isLoading, updateSettings, isUpdating } =
     useSettings(workspace?.id)
+
+  const avatarInputRef = useRef<HTMLInputElement | null>(null)
+  const bannerInputRef = useRef<HTMLInputElement | null>(null)
+  const [cropTarget, setCropTarget] = useState<{
+    kind: 'avatar' | 'banner'
+    file: File
+  } | null>(null)
+
+  const handleImagePicked =
+    (kind: 'avatar' | 'banner') => (e: ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0]
+      e.target.value = ''
+      if (file) setCropTarget({ kind, file })
+    }
 
   const [activeTab, setActiveTab] = useState<'general' | 'ai' | 'security' | 'members'>(
     'general'
@@ -138,37 +177,150 @@ export const SettingsPage: FC = () => {
       {/* Tab Panels */}
       <form onSubmit={handleSave} className="space-y-6">
         {activeTab === 'general' && (
-          <div className="p-6 rounded-2xl border border-border bg-card space-y-5">
-            <h3 className="text-sm font-bold text-foreground">General Workspace Details</h3>
-
-            <div className="space-y-4 max-w-md">
-              <ThemeInput
-                label="Workspace Name"
-                value={workspaceName}
-                onChange={(e) => setWorkspaceName(e.target.value)}
-                placeholder="Enter workspace name"
+          <div className="space-y-6">
+            {/* Workspace Banner & Image Card */}
+            <div className="rounded-2xl border border-border bg-card overflow-hidden">
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleImagePicked('avatar')}
+              />
+              <input
+                ref={bannerInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleImagePicked('banner')}
               />
 
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Tenant Plan</label>
-                <input
-                  type="text"
-                  disabled
-                  value={settings?.plan || workspace.plan}
-                  className="w-full h-10 px-3 text-xs rounded-lg border border-border/60 bg-muted/40 text-muted-foreground cursor-not-allowed"
-                />
+              <div className="relative h-28 sm:h-36 w-full bg-muted overflow-hidden border-b border-border/60">
+                {workspace.coverImage ? (
+                  <img
+                    src={workspace.coverImage}
+                    alt={`${workspace.name} banner`}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="h-full w-full bg-primary/10 flex flex-col items-center justify-center text-muted-foreground gap-1">
+                    <ImageIcon className="h-6 w-6 opacity-40" />
+                    <span className="text-[11px] font-medium">
+                      No workspace banner set (1200×400)
+                    </span>
+                  </div>
+                )}
+
+                <div className="absolute top-3 right-3 flex items-center gap-2">
+                  <ThemeButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="bg-background/90 backdrop-blur-sm h-8 text-xs"
+                    isLoading={isUploadingCover}
+                    leftIcon={<Camera className="h-3.5 w-3.5" />}
+                    onClick={() => bannerInputRef.current?.click()}
+                  >
+                    {workspace.coverImage ? 'Change Banner' : 'Upload Banner'}
+                  </ThemeButton>
+                  {workspace.coverImage && (
+                    <ThemeButton
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      className="h-8 text-xs"
+                      isLoading={isRemovingCover}
+                      leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                      onClick={() => void removeWorkspaceCover()}
+                    >
+                      Remove
+                    </ThemeButton>
+                  )}
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">
-                  Workspace Identifier
-                </label>
-                <input
-                  type="text"
-                  disabled
-                  value={workspace.id}
-                  className="w-full h-10 px-3 text-xs rounded-lg border border-border/60 bg-muted/40 text-muted-foreground font-mono cursor-not-allowed"
+              <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="h-14 w-14 rounded-2xl border border-border bg-muted overflow-hidden flex items-center justify-center shrink-0">
+                    {workspace.avatar ? (
+                      <img
+                        src={workspace.avatar}
+                        alt={workspace.name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <Layers className="h-6 w-6 text-primary" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-foreground">
+                      Workspace Image & Banner
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Both uploads are cropped to exact dimensions (512×512 & 1200×400) before saving.
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <ThemeButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    isLoading={isUploadingAvatar}
+                    leftIcon={<Camera className="h-3.5 w-3.5" />}
+                    onClick={() => avatarInputRef.current?.click()}
+                  >
+                    {workspace.avatar ? 'Change Image' : 'Upload Image'}
+                  </ThemeButton>
+                  {workspace.avatar && (
+                    <ThemeButton
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      isLoading={isRemovingAvatar}
+                      onClick={() => void removeWorkspaceAvatar()}
+                      className="text-destructive"
+                    >
+                      Remove Image
+                    </ThemeButton>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-6 rounded-2xl border border-border bg-card space-y-5">
+              <h3 className="text-sm font-bold text-foreground">General Workspace Details</h3>
+
+              <div className="space-y-4 max-w-md">
+                <ThemeInput
+                  label="Workspace Name"
+                  value={workspaceName}
+                  onChange={(e) => setWorkspaceName(e.target.value)}
+                  placeholder="Enter workspace name"
                 />
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">Tenant Plan</label>
+                  <input
+                    type="text"
+                    disabled
+                    value={settings?.plan || workspace.plan}
+                    className="w-full h-10 px-3 text-xs rounded-lg border border-border/60 bg-muted/40 text-muted-foreground cursor-not-allowed"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">
+                    Workspace Identifier
+                  </label>
+                  <input
+                    type="text"
+                    disabled
+                    value={workspace.id}
+                    className="w-full h-10 px-3 text-xs rounded-lg border border-border/60 bg-muted/40 text-muted-foreground font-mono cursor-not-allowed"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -296,6 +448,36 @@ export const SettingsPage: FC = () => {
           </ThemeButton>
         </div>
       </form>
+
+      <ImageCropperModal
+        open={Boolean(cropTarget)}
+        imageFile={cropTarget?.file || null}
+        title={
+          cropTarget?.kind === 'avatar'
+            ? 'Crop Workspace Image'
+            : 'Crop Workspace Banner'
+        }
+        description={
+          cropTarget?.kind === 'avatar'
+            ? 'Frame your 512×512 workspace emblem. Only the cropped dimensions will be stored.'
+            : 'Frame your 1200×400 widescreen workspace banner. Only the cropped dimensions will be stored.'
+        }
+        aspect={cropTarget?.kind === 'banner' ? 3 : 1}
+        cropShape="rect"
+        outputWidth={cropTarget?.kind === 'banner' ? 1200 : 512}
+        outputHeight={cropTarget?.kind === 'banner' ? 400 : 512}
+        isSubmitting={isUploadingAvatar || isUploadingCover}
+        onCancel={() => setCropTarget(null)}
+        onCropComplete={async (croppedFile) => {
+          if (!cropTarget) return
+          if (cropTarget.kind === 'avatar') {
+            await uploadWorkspaceAvatar(croppedFile)
+          } else {
+            await uploadWorkspaceCover(croppedFile)
+          }
+          setCropTarget(null)
+        }}
+      />
     </div>
   )
 }

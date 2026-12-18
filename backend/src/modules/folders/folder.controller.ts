@@ -1,6 +1,10 @@
 import type { Request, Response } from 'express'
 import { FolderService } from './folder.service.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
+import {
+  getRequestOriginBaseUrl,
+  sendCachedImageResponse,
+} from '../../utils/imageUpload.js'
 import { parsePagination } from '../../utils/pagination.js'
 import type {
   AddFolderMemberInput,
@@ -104,5 +108,67 @@ export const FolderController = {
       req.user?.name
     )
     res.json(result)
+  }),
+
+  uploadAvatar: asyncHandler(async (req: Request, res: Response) => {
+    const folderId = String(req.params.folderId)
+    const updated = await FolderService.uploadFolderImage(
+      folderId,
+      'avatar',
+      req.file,
+      getRequestOriginBaseUrl(req),
+      req.user?.id
+    )
+    res.json(updated)
+  }),
+
+  removeAvatar: asyncHandler(async (req: Request, res: Response) => {
+    const folderId = String(req.params.folderId)
+    const updated = await FolderService.removeFolderImage(
+      folderId,
+      'avatar',
+      req.user?.id
+    )
+    res.json(updated)
+  }),
+
+  getAvatar: asyncHandler(async (req: Request, res: Response) => {
+    const folderId = String(req.params.folderId)
+    const { buffer, contentType } = await FolderService.getFolderImageBuffer(
+      folderId,
+      'avatar'
+    )
+    sendCachedImageResponse(res, buffer, contentType)
+  }),
+
+  uploadCover: asyncHandler(async (req: Request, res: Response) => {
+    const folderId = String(req.params.folderId)
+    const updated = await FolderService.uploadFolderImage(
+      folderId,
+      'cover',
+      req.file,
+      getRequestOriginBaseUrl(req),
+      req.user?.id
+    )
+    res.json(updated)
+  }),
+
+  removeCover: asyncHandler(async (req: Request, res: Response) => {
+    const folderId = String(req.params.folderId)
+    const updated = await FolderService.removeFolderImage(
+      folderId,
+      'cover',
+      req.user?.id
+    )
+    res.json(updated)
+  }),
+
+  getCover: asyncHandler(async (req: Request, res: Response) => {
+    const folderId = String(req.params.folderId)
+    const { buffer, contentType } = await FolderService.getFolderImageBuffer(
+      folderId,
+      'cover'
+    )
+    sendCachedImageResponse(res, buffer, contentType)
   }),
 }

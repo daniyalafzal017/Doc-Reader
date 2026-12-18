@@ -110,7 +110,8 @@ async function hydrateWorkspacesBatch(
       name: ws.name,
       slug: ws.slug,
       description: ws.description || '',
-      avatar: '',
+      avatar: ws.avatar || '',
+      coverImage: ws.cover_image || '',
       iconName: ws.icon_name || 'Layers',
       color:
         DEFAULT_WORKSPACE_COLORS[
@@ -189,6 +190,34 @@ export const WorkspaceModel = {
     if (!res.rows[0]) return null
     const hydrated = await hydrateWorkspacesBatch([res.rows[0]], userId)
     return hydrated[0] || null
+  },
+
+  async findRawById(workspaceId: string): Promise<WorkspaceRow | null> {
+    const res = await query<WorkspaceRow>(
+      `SELECT * FROM workspaces WHERE id = $1 LIMIT 1`,
+      [workspaceId]
+    )
+    return res.rows[0] || null
+  },
+
+  async updateImage(
+    workspaceId: string,
+    kind: 'avatar' | 'cover',
+    publicUrl: string | null,
+    storageKey: string | null
+  ): Promise<WorkspaceRow | null> {
+    const urlCol = kind === 'avatar' ? 'avatar' : 'cover_image'
+    const keyCol = kind === 'avatar' ? 'avatar_storage_key' : 'cover_storage_key'
+    const res = await query<WorkspaceRow>(
+      `UPDATE workspaces
+       SET ${urlCol} = $2,
+           ${keyCol} = $3,
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [workspaceId, publicUrl, storageKey]
+    )
+    return res.rows[0] || null
   },
 
   async create(input: {

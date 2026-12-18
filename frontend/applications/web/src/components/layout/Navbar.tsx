@@ -33,6 +33,7 @@ import { workspaceService } from '../../features/workspace/services/workspaceSer
 import { folderService } from '../../features/folders/services/folderService'
 import { contentService } from '../../features/content/services/contentService'
 import { NotificationBell } from '../../features/notifications/components/NotificationBell'
+import { WorkspaceEmblem } from '../../features/workspace/components/WorkspaceEmblem'
 import { queryKeys } from '../../config/queryKeys'
 import {
   Search,
@@ -40,8 +41,6 @@ import {
   UploadCloud,
   Command,
   PanelLeftClose,
-  Layers,
-  Sparkles,
   ShieldCheck,
   Folder,
   FileText,
@@ -143,34 +142,32 @@ export const Navbar: FC<NavbarProps> = ({
           currentWorkspaceFolders[0]
         : undefined
 
-  const workspaceOptions: BreadcrumbMenuOption[] = workspaces.map((ws) => {
-    const WsIcon =
-      ws.iconName === 'Sparkles'
-        ? Sparkles
-        : ws.iconName === 'ShieldCheck'
-          ? ShieldCheck
-          : Layers
-
-    return {
-      label: ws.name,
-      value: ws.id,
-      badge: `${ws.foldersCount} folders`,
-      icon: (
-        <div
-          className={`h-4 w-4 rounded flex items-center justify-center text-white shrink-0 ${ws.color.gradient}`}
-        >
-          <WsIcon className="h-2.5 w-2.5 stroke-[2.2]" />
-        </div>
-      ),
-    }
-  })
+  const workspaceOptions: BreadcrumbMenuOption[] = workspaces.map((ws) => ({
+    label: ws.name,
+    value: ws.id,
+    badge: `${ws.foldersCount} folders`,
+    icon: (
+      <WorkspaceEmblem
+        name={ws.name}
+        avatar={ws.avatar}
+        iconName={ws.iconName}
+        size="xs"
+      />
+    ),
+  }))
 
   const folderOptions: BreadcrumbMenuOption[] = currentWorkspace
     ? currentWorkspaceFolders.map((f) => ({
         label: f.name,
         value: f.id,
         badge: `${f.filesCount} files`,
-        icon: f.isPrivate ? (
+        icon: f.avatar ? (
+          <img
+            src={f.avatar}
+            alt={f.name}
+            className="h-3.5 w-3.5 rounded object-cover shrink-0 border border-border/50"
+          />
+        ) : f.isPrivate ? (
           <Lock className="h-3.5 w-3.5" />
         ) : (
           <Folder className="h-3.5 w-3.5" />
@@ -246,7 +243,7 @@ export const Navbar: FC<NavbarProps> = ({
         >
           <button
             onClick={toggleSidebar}
-            className="h-9 w-9 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-all shrink-0"
+            className="h-9 w-9 rounded-lg border border-border bg-card text-foreground/80 hover:text-foreground hover:bg-muted flex items-center justify-center transition-all shrink-0"
             title={isSidebarCollapsed ? 'Open Sidebar' : 'Collapse Sidebar'}
           >
             <PanelLeftClose
@@ -273,42 +270,32 @@ export const Navbar: FC<NavbarProps> = ({
               <BreadcrumbSeparator className="hidden sm:inline-flex" />
 
               <BreadcrumbItem>
-                {(() => {
-                  const CurrentWsIcon =
-                    currentWorkspace.iconName === 'Sparkles'
-                      ? Sparkles
-                      : currentWorkspace.iconName === 'ShieldCheck'
-                        ? ShieldCheck
-                        : Layers
-
-                  return (
-                    <BreadcrumbMenu
-                      label={currentWorkspace.name}
-                      icon={
-                        <div
-                          className={`h-4 w-4 rounded flex items-center justify-center text-white shrink-0 shadow-xs ${currentWorkspace.color.gradient}`}
-                        >
-                          <CurrentWsIcon className="h-2.5 w-2.5 stroke-[2.2]" />
-                        </div>
-                      }
-                      options={workspaceOptions}
-                      activeValue={currentWorkspace.id}
-                      onSelect={(opt) => {
-                        const ws =
-                          workspaces.find((w) => w.id === opt.value) ||
-                          currentWorkspace
-                        if (ws.defaultFolderId) {
-                          navigate(`/workspaces/${ws.id}/folders/${ws.defaultFolderId}`)
-                        } else {
-                          navigate(`/workspaces/${ws.id}/overview`)
-                        }
-                      }}
-                      onClickLabel={() =>
-                        navigate(`/workspaces/${currentWorkspace.id}/overview`)
-                      }
+                <BreadcrumbMenu
+                  label={currentWorkspace.name}
+                  icon={
+                    <WorkspaceEmblem
+                      name={currentWorkspace.name}
+                      avatar={currentWorkspace.avatar}
+                      iconName={currentWorkspace.iconName}
+                      size="xs"
                     />
-                  )
-                })()}
+                  }
+                  options={workspaceOptions}
+                  activeValue={currentWorkspace.id}
+                  onSelect={(opt) => {
+                    const ws =
+                      workspaces.find((w) => w.id === opt.value) ||
+                      currentWorkspace
+                    if (ws.defaultFolderId) {
+                      navigate(`/workspaces/${ws.id}/folders/${ws.defaultFolderId}`)
+                    } else {
+                      navigate(`/workspaces/${ws.id}/overview`)
+                    }
+                  }}
+                  onClickLabel={() =>
+                    navigate(`/workspaces/${currentWorkspace.id}/overview`)
+                  }
+                />
               </BreadcrumbItem>
 
               {routeFolderId && currentFolder && (
@@ -318,7 +305,13 @@ export const Navbar: FC<NavbarProps> = ({
                     <BreadcrumbMenu
                       label={currentFolder.name}
                       icon={
-                        currentFolder.isPrivate ? (
+                        currentFolder.avatar ? (
+                          <img
+                            src={currentFolder.avatar}
+                            alt={currentFolder.name}
+                            className="h-3.5 w-3.5 rounded object-cover shrink-0 border border-border/50"
+                          />
+                        ) : currentFolder.isPrivate ? (
                           <Lock className="h-3.5 w-3.5" />
                         ) : (
                           <Folder className="h-3.5 w-3.5" />

@@ -1,10 +1,8 @@
 import { useState, type FC, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Briefcase,
-  Layers,
-  Sparkles,
-  ShieldCheck,
   Folder,
   ArrowRight,
   LogOut,
@@ -29,11 +27,16 @@ import {
   Spinner,
   LoadMorePagination,
 } from '@packages/library'
+import { queryKeys } from '../../../config/queryKeys'
+import { WorkspaceEmblem } from '../../workspace/components/WorkspaceEmblem'
+import { WorkspaceMediaPickerFields } from '../../workspace/components/WorkspaceMediaPickerFields'
+import { workspaceService } from '../../workspace/services/workspaceService'
 import { useInfiniteManageWorkspaces } from '../hooks/useManageWorkspaces'
 import type { WorkspaceWithUserMeta } from '../types'
 
 export const ManageWorkspacesPage: FC = () => {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [searchQuery, setSearchQuery] = useState('')
 
   const {
@@ -62,8 +65,22 @@ export const ManageWorkspacesPage: FC = () => {
   const [wsName, setWsName] = useState('')
   const [wsDescription, setWsDescription] = useState('')
   const [wsPlan, setWsPlan] = useState('Pro Tenant')
+  const [croppedWsFile, setCroppedWsFile] = useState<File | null>(null)
+  const [croppedWsPreviewUrl, setCroppedWsPreviewUrl] = useState<string | null>(null)
+  const [croppedWsBannerFile, setCroppedWsBannerFile] = useState<File | null>(null)
+  const [croppedWsBannerPreviewUrl, setCroppedWsBannerPreviewUrl] = useState<string | null>(null)
+  const [isUploadingWsMedia, setIsUploadingWsMedia] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  const clearPendingWsMedia = () => {
+    if (croppedWsPreviewUrl) URL.revokeObjectURL(croppedWsPreviewUrl)
+    if (croppedWsBannerPreviewUrl) URL.revokeObjectURL(croppedWsBannerPreviewUrl)
+    setCroppedWsFile(null)
+    setCroppedWsPreviewUrl(null)
+    setCroppedWsBannerFile(null)
+    setCroppedWsBannerPreviewUrl(null)
+  }
 
   const handleCreateWorkspace = async (e: FormEvent) => {
     e.preventDefault()
@@ -73,17 +90,32 @@ export const ManageWorkspacesPage: FC = () => {
       return
     }
     try {
+      setIsUploadingWsMedia(true)
       const created = await createWorkspace({
         name: wsName.trim(),
         description: wsDescription.trim(),
         plan: wsPlan,
       })
+      if (croppedWsFile || croppedWsBannerFile) {
+        await Promise.all([
+          croppedWsFile
+            ? workspaceService.uploadWorkspaceAvatar(created.id, croppedWsFile)
+            : Promise.resolve(),
+          croppedWsBannerFile
+            ? workspaceService.uploadWorkspaceCover(created.id, croppedWsBannerFile)
+            : Promise.resolve(),
+        ])
+        await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      }
       setShowCreateModal(false)
       setWsName('')
       setWsDescription('')
+      clearPendingWsMedia()
       setStatusMessage({ type: 'success', text: `Created workspace "${created.name}".` })
     } catch (err: unknown) {
       setCreateError(err instanceof Error ? err.message : 'Failed to create workspace.')
+    } finally {
+      setIsUploadingWsMedia(false)
     }
   }
 
@@ -214,27 +246,33 @@ export const ManageWorkspacesPage: FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {workspaces.map((ws) => {
               const isCreator = ws.currentUserRole === 'creator'
-              const WsIcon =
-                ws.iconName === 'Sparkles'
-                  ? Sparkles
-                  : ws.iconName === 'ShieldCheck'
-                  ? ShieldCheck
-                  : Layers
 
               return (
                 <div
                   key={ws.id}
-                  className="rounded-2xl border border-border bg-card p-6 flex flex-col justify-between hover:border-primary/40 transition-all shadow-xs space-y-5"
+                  className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col justify-between hover:border-primary/40 transition-all shadow-xs"
                 >
+                  {ws.coverImage && (
+                    <div className="h-24 w-full bg-muted overflow-hidden border-b border-border/60">
+                      <img
+                        src={ws.coverImage}
+                        alt={`${ws.name} cover`}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  )}
+
+                  <div className="p-6 flex-1 flex flex-col justify-between space-y-5">
                   {/* Card Top: Icon, Title, Role Badge */}
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`h-11 w-11 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm ${ws.color.gradient}`}
-                        >
-                          <WsIcon className="h-5 w-5 stroke-[2.2]" />
-                        </div>
+                        <WorkspaceEmblem
+                          name={ws.name}
+                          avatar={ws.avatar}
+                          iconName={ws.iconName}
+                          size="md"
+                        />
                         <div className="min-w-0">
                           <h2 className="text-base font-bold text-foreground truncate">
                             {ws.name}
@@ -316,6 +354,7 @@ export const ManageWorkspacesPage: FC = () => {
                         </ThemeButton>
                       )}
                     </div>
+                  </div>
                   </div>
                 </div>
               )
@@ -405,6 +444,18 @@ export const ManageWorkspacesPage: FC = () => {
                   <option value="Starter">Starter</option>
                 </select>
               </div>
+              <WorkspaceMediaPickerFields
+                avatarPreviewUrl={croppedWsPreviewUrl}
+                bannerPreviewUrl={croppedWsBannerPreviewUrl}
+                onChangeAvatar={(file, preview) => {
+                  setCroppedWsFile(file)
+                  setCroppedWsPreviewUrl(preview)
+                }}
+                onChangeBanner={(file, preview) => {
+                  setCroppedWsBannerFile(file)
+                  setCroppedWsBannerPreviewUrl(preview)
+                }}
+              />
               <DialogFooter className="pt-2">
                 <ThemeButton
                   type="button"
@@ -418,7 +469,7 @@ export const ManageWorkspacesPage: FC = () => {
                   type="submit"
                   variant="primary"
                   size="sm"
-                  isLoading={isCreating}
+                  isLoading={isCreating || isUploadingWsMedia}
                   loadingText="Creating..."
                 >
                   Create Workspace

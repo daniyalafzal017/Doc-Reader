@@ -1,6 +1,10 @@
 import type { Request, Response } from 'express'
 import { WorkspaceService } from './workspace.service.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
+import {
+  getRequestOriginBaseUrl,
+  sendCachedImageResponse,
+} from '../../utils/imageUpload.js'
 import { parsePagination } from '../../utils/pagination.js'
 import type {
   AddWorkspaceMemberInput,
@@ -97,5 +101,67 @@ export const WorkspaceController = {
       req.user?.id || (req.body as { userId?: string })?.userId || 'usr-1'
     const result = await WorkspaceService.leaveWorkspace(workspaceId, userId)
     res.json(result)
+  }),
+
+  uploadAvatar: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const updated = await WorkspaceService.uploadWorkspaceImage(
+      workspaceId,
+      'avatar',
+      req.file,
+      getRequestOriginBaseUrl(req),
+      req.user?.id
+    )
+    res.json(updated)
+  }),
+
+  removeAvatar: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const updated = await WorkspaceService.removeWorkspaceImage(
+      workspaceId,
+      'avatar',
+      req.user?.id
+    )
+    res.json(updated)
+  }),
+
+  getAvatar: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const { buffer, contentType } = await WorkspaceService.getWorkspaceImageBuffer(
+      workspaceId,
+      'avatar'
+    )
+    sendCachedImageResponse(res, buffer, contentType)
+  }),
+
+  uploadCover: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const updated = await WorkspaceService.uploadWorkspaceImage(
+      workspaceId,
+      'cover',
+      req.file,
+      getRequestOriginBaseUrl(req),
+      req.user?.id
+    )
+    res.json(updated)
+  }),
+
+  removeCover: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const updated = await WorkspaceService.removeWorkspaceImage(
+      workspaceId,
+      'cover',
+      req.user?.id
+    )
+    res.json(updated)
+  }),
+
+  getCover: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const { buffer, contentType } = await WorkspaceService.getWorkspaceImageBuffer(
+      workspaceId,
+      'cover'
+    )
+    sendCachedImageResponse(res, buffer, contentType)
   }),
 }

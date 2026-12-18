@@ -13,6 +13,10 @@ export interface FolderRow {
   creator_name?: string | null
   creator_email?: string | null
   creator_avatar?: string | null
+  avatar?: string | null
+  avatar_storage_key?: string | null
+  cover_image?: string | null
+  cover_storage_key?: string | null
   created_at: string
   updated_at: string
 }
@@ -56,6 +60,8 @@ export interface FolderDto {
   id: string
   workspaceId: string
   name: string
+  avatar: string
+  coverImage: string
   description: string
   isPrivate: boolean
   createdAt: string

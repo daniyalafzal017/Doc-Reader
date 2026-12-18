@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import {
   FileViewerModal,
+  ImageCropperModal,
   RoleBadge,
   Spinner,
   Textarea,
@@ -62,6 +63,10 @@ export const ProfilePage: FC = () => {
   const [bio, setBio] = useState('')
 
   const [previewImage, setPreviewImage] = useState<FileViewerFile | null>(null)
+  const [cropTarget, setCropTarget] = useState<{
+    kind: 'avatar' | 'cover'
+    file: File
+  } | null>(null)
   const [statusBanner, setStatusBanner] = useState<{
     type: 'success' | 'error'
     text: string
@@ -105,40 +110,48 @@ export const ProfilePage: FC = () => {
     }
   }
 
-  const handleAvatarSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarSelected = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
     setStatusBanner(null)
-    try {
-      await uploadAvatar(file)
-      setStatusBanner({
-        type: 'success',
-        text: 'Profile photo updated in Neon Object Storage.',
-      })
-    } catch (err: unknown) {
-      setStatusBanner({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to upload profile photo.',
-      })
-    }
+    setCropTarget({ kind: 'avatar', file })
   }
 
-  const handleCoverSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleCoverSelected = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
     setStatusBanner(null)
+    setCropTarget({ kind: 'cover', file })
+  }
+
+  const handleConfirmCroppedImage = async (croppedFile: File) => {
+    if (!cropTarget) return
+    const currentKind = cropTarget.kind
+    setStatusBanner(null)
     try {
-      await uploadCover(file)
-      setStatusBanner({
-        type: 'success',
-        text: 'Cover banner updated in Neon Object Storage.',
-      })
+      if (currentKind === 'avatar') {
+        await uploadAvatar(croppedFile)
+        setStatusBanner({
+          type: 'success',
+          text: 'Cropped profile photo saved to Neon Object Storage.',
+        })
+      } else {
+        await uploadCover(croppedFile)
+        setStatusBanner({
+          type: 'success',
+          text: 'Cropped cover banner saved to Neon Object Storage.',
+        })
+      }
+      setCropTarget(null)
     } catch (err: unknown) {
       setStatusBanner({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to upload cover image.',
+        text:
+          err instanceof Error
+            ? err.message
+            : `Failed to upload cropped ${currentKind}.`,
       })
     }
   }
@@ -511,6 +524,29 @@ export const ProfilePage: FC = () => {
           file={previewImage}
         />
       )}
+
+      {/* Reusable Image Cropper Modal (stores ONLY cropped dimensions) */}
+      <ImageCropperModal
+        open={Boolean(cropTarget)}
+        imageFile={cropTarget?.file || null}
+        title={
+          cropTarget?.kind === 'avatar'
+            ? 'Crop Profile Photo'
+            : 'Crop Cover Banner'
+        }
+        description={
+          cropTarget?.kind === 'avatar'
+            ? 'Frame your 512×512 square avatar. Only the cropped dimensions will be stored.'
+            : 'Frame your 1200×400 widescreen cover banner. Only the cropped dimensions will be stored.'
+        }
+        aspect={cropTarget?.kind === 'cover' ? 3 : 1}
+        cropShape={cropTarget?.kind === 'avatar' ? 'round' : 'rect'}
+        outputWidth={cropTarget?.kind === 'cover' ? 1200 : 512}
+        outputHeight={cropTarget?.kind === 'cover' ? 400 : 512}
+        isSubmitting={isUploadingAvatar || isUploadingCover}
+        onCancel={() => setCropTarget(null)}
+        onCropComplete={handleConfirmCroppedImage}
+      />
     </div>
   )
 }

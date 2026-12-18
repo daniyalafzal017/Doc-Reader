@@ -1,4 +1,6 @@
 import { Router } from 'express'
+import { requireAuth } from '../../middlewares/auth.middleware.js'
+import { uploadSingleFile } from '../../middlewares/upload.middleware.js'
 import { WorkspaceController } from './workspace.controller.js'
 import { validate } from '../../middlewares/validate.middleware.js'
 import {
@@ -42,3 +44,30 @@ workspacesRouter.patch(
 )
 workspacesRouter.delete('/:workspaceId/members/:userId', WorkspaceController.removeMember)
 workspacesRouter.post('/:workspaceId/leave', WorkspaceController.leave)
+
+// Workspace avatar & cover image routes (Neon Object Storage)
+workspacesRouter.post(
+  '/:workspaceId/avatar',
+  requireAuth,
+  uploadSingleFile,
+  WorkspaceController.uploadAvatar
+)
+workspacesRouter.delete(
+  '/:workspaceId/avatar',
+  requireAuth,
+  WorkspaceController.removeAvatar
+)
+workspacesRouter.get('/:workspaceId/avatar', WorkspaceController.getAvatar)
+
+workspacesRouter.post(
+  '/:workspaceId/cover',
+  requireAuth,
+  uploadSingleFile,
+  WorkspaceController.uploadCover
+)
+workspacesRouter.delete(
+  '/:workspaceId/cover',
+  requireAuth,
+  WorkspaceController.removeCover
+)
+workspacesRouter.get('/:workspaceId/cover', WorkspaceController.getCover)

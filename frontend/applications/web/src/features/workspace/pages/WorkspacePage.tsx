@@ -1,10 +1,12 @@
-import { useState, type FC, type FormEvent } from 'react'
+import { useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import {
+  Camera,
   Folder,
+  Image as ImageIcon,
   Plus,
   Search,
-  Sparkles,
   Layers,
   FileText,
   Clock,
@@ -13,7 +15,9 @@ import {
   HardDrive,
   Lock,
   AlertTriangle,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react'
 import {
   ThemeButton,
@@ -29,22 +33,41 @@ import {
   Switch,
   Spinner,
   LoadMorePagination,
+  ImageCropperModal,
   type ViewMode,
   type TableColumn,
 } from '@packages/library'
+import { queryKeys } from '../../../config/queryKeys'
+import { useAuthStore } from '../../../store/useAuthStore'
+import { folderService } from '../../folders/services/folderService'
+import { WorkspaceEmblem } from '../components/WorkspaceEmblem'
 import { useInfiniteWorkspaceFolders, useWorkspace } from '../hooks/useWorkspace'
 import { formatBytes, type WorkspaceFolder } from '../../../types/models'
 
 export const WorkspacePage: FC = () => {
   const { workspaceId } = useParams<{ workspaceId: string }>()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const { user } = useAuthStore()
   const {
     workspace,
     totalFiles,
     isLoading,
     createFolder,
     isCreatingFolder,
+    uploadWorkspaceAvatar,
+    isUploadingAvatar,
+    removeWorkspaceAvatar,
+    isRemovingAvatar,
+    uploadWorkspaceCover,
+    isUploadingCover,
+    removeWorkspaceCover,
+    isRemovingCover,
   } = useWorkspace(workspaceId)
+
+  const wsAvatarInputRef = useRef<HTMLInputElement | null>(null)
+  const wsCoverInputRef = useRef<HTMLInputElement | null>(null)
+  const newFolderImgInputRef = useRef<HTMLInputElement | null>(null)
 
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   const [filterQuery, setFilterQuery] = useState('')
@@ -53,6 +76,19 @@ export const WorkspacePage: FC = () => {
   const [folderDescription, setFolderDescription] = useState('')
   const [folderPrivate, setFolderPrivate] = useState(false)
   const [modalError, setModalError] = useState<string | null>(null)
+
+  const [cropTarget, setCropTarget] = useState<{
+    mode: 'workspace-avatar' | 'workspace-cover' | 'new-folder-avatar'
+    file: File
+  } | null>(null)
+  const [croppedFolderFile, setCroppedFolderFile] = useState<File | null>(null)
+  const [croppedFolderPreviewUrl, setCroppedFolderPreviewUrl] = useState<string | null>(null)
+
+  const clearPendingFolderImage = () => {
+    if (croppedFolderPreviewUrl) URL.revokeObjectURL(croppedFolderPreviewUrl)
+    setCroppedFolderFile(null)
+    setCroppedFolderPreviewUrl(null)
+  }
 
   const {
     folders,
@@ -93,6 +129,19 @@ export const WorkspacePage: FC = () => {
     )
   }
 
+  const canEditWorkspaceImages =
+    workspace.ownerId === user?.id ||
+    workspace.currentUserRole === 'creator' ||
+    workspace.currentUserRole === 'admin'
+
+  const handleImagePicked =
+    (mode: 'workspace-avatar' | 'workspace-cover' | 'new-folder-avatar') =>
+    (e: ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0]
+      e.target.value = ''
+      if (file) setCropTarget({ mode, file })
+    }
+
   const handleCreateFolder = async (e: FormEvent) => {
     e.preventDefault()
     setModalError(null)
@@ -106,10 +155,15 @@ export const WorkspacePage: FC = () => {
         description: folderDescription.trim(),
         isPrivate: folderPrivate,
       })
+      if (croppedFolderFile) {
+        await folderService.uploadFolderAvatar(created.id, croppedFolderFile)
+        await queryClient.invalidateQueries({ queryKey: queryKeys.folders.all() })
+      }
       setShowNewFolderModal(false)
       setFolderName('')
       setFolderDescription('')
       setFolderPrivate(false)
+      clearPendingFolderImage()
       navigate(`/workspaces/${workspace.id}/folders/${created.id}`)
     } catch (err: unknown) {
       setModalError(err instanceof Error ? err.message : 'Failed to create folder.')
@@ -122,8 +176,14 @@ export const WorkspacePage: FC = () => {
       header: 'Folder Name',
       cell: (folder) => (
         <div className="flex items-center gap-2.5 font-medium">
-          <div className="h-8 w-8 rounded-lg bg-muted/60 text-muted-foreground flex items-center justify-center shrink-0">
-            {folder.isPrivate ? (
+          <div className="h-8 w-8 rounded-lg overflow-hidden bg-muted/60 border border-border/60 text-muted-foreground flex items-center justify-center shrink-0">
+            {folder.avatar ? (
+              <img
+                src={folder.avatar}
+                alt={folder.name}
+                className="h-full w-full object-cover"
+              />
+            ) : folder.isPrivate ? (
               <Lock className="h-4 w-4" />
             ) : (
               <Folder className="h-4 w-4 text-primary" />
@@ -190,6 +250,68 @@ export const WorkspacePage: FC = () => {
 
   return (
     <div className="space-y-8 animate-in fade-in-0 duration-300">
+      <input
+        ref={wsAvatarInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleImagePicked('workspace-avatar')}
+      />
+      <input
+        ref={wsCoverInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleImagePicked('workspace-cover')}
+      />
+
+      {(workspace.coverImage || canEditWorkspaceImages) && (
+        <div className="relative h-32 sm:h-44 w-full rounded-2xl overflow-hidden border border-border/60 bg-muted shadow-xs">
+          {workspace.coverImage ? (
+            <img
+              src={workspace.coverImage}
+              alt={`${workspace.name} cover`}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="h-full w-full bg-primary/10 flex flex-col items-center justify-center text-muted-foreground gap-1">
+              <ImageIcon className="h-6 w-6 opacity-40" />
+              <span className="text-xs font-medium">No workspace banner set</span>
+            </div>
+          )}
+
+          {canEditWorkspaceImages && (
+            <div className="absolute top-3 right-3 flex items-center gap-2">
+              <ThemeButton
+                type="button"
+                variant="outline"
+                size="sm"
+                className="bg-background/90 backdrop-blur-sm h-8 text-xs"
+                isLoading={isUploadingCover}
+                loadingText="Uploading..."
+                leftIcon={<Camera className="h-3.5 w-3.5" />}
+                onClick={() => wsCoverInputRef.current?.click()}
+              >
+                {workspace.coverImage ? 'Change Banner' : 'Upload Banner'}
+              </ThemeButton>
+              {workspace.coverImage && (
+                <ThemeButton
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="h-8 text-xs"
+                  isLoading={isRemovingCover}
+                  leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                  onClick={() => void removeWorkspaceCover()}
+                >
+                  Remove
+                </ThemeButton>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Workspace Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/40">
         <div>
@@ -198,15 +320,24 @@ export const WorkspacePage: FC = () => {
             <span>Workspace Overview</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground flex items-center gap-3">
-            <div
-              className={`h-8 w-8 rounded-xl flex items-center justify-center text-white shrink-0 shadow-md ${workspace.color.gradient}`}
-            >
-              {workspace.iconName === 'Sparkles' ? (
-                <Sparkles className="h-4 w-4 stroke-[2.2]" />
-              ) : workspace.iconName === 'ShieldCheck' ? (
-                <ShieldCheck className="h-4 w-4 stroke-[2.2]" />
-              ) : (
-                <Layers className="h-4 w-4 stroke-[2.2]" />
+            <div className="relative shrink-0">
+              <WorkspaceEmblem
+                name={workspace.name}
+                avatar={workspace.avatar}
+                iconName={workspace.iconName}
+                size="md"
+              />
+              {canEditWorkspaceImages && (
+                <button
+                  type="button"
+                  onClick={() => wsAvatarInputRef.current?.click()}
+                  disabled={isUploadingAvatar}
+                  title="Upload & crop workspace image"
+                  aria-label="Upload & crop workspace image"
+                  className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-primary text-primary-foreground border border-card flex items-center justify-center shadow-xs hover:opacity-90"
+                >
+                  <Camera className="h-2.5 w-2.5" />
+                </button>
               )}
             </div>
             <span>{workspace.name}</span>
@@ -220,7 +351,19 @@ export const WorkspacePage: FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {canEditWorkspaceImages && workspace.avatar && (
+            <ThemeButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              isLoading={isRemovingAvatar}
+              onClick={() => void removeWorkspaceAvatar()}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              Remove Image
+            </ThemeButton>
+          )}
           <ThemeButton
             variant="outline"
             size="sm"
@@ -350,8 +493,14 @@ export const WorkspacePage: FC = () => {
               >
                 <div>
                   <div className="flex items-center justify-between mb-3">
-                    <div className="h-9 w-9 rounded-lg bg-muted/60 text-muted-foreground flex items-center justify-center group-hover:scale-105 transition-transform group-hover:text-foreground">
-                      {folder.isPrivate ? (
+                    <div className="h-9 w-9 rounded-lg overflow-hidden bg-muted/60 border border-border/60 text-muted-foreground flex items-center justify-center group-hover:scale-105 transition-transform group-hover:text-foreground">
+                      {folder.avatar ? (
+                        <img
+                          src={folder.avatar}
+                          alt={folder.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : folder.isPrivate ? (
                         <Lock className="h-4 w-4" />
                       ) : (
                         <Folder className="h-4 w-4" />
@@ -436,6 +585,57 @@ export const WorkspacePage: FC = () => {
                 value={folderDescription}
                 onChange={(e) => setFolderDescription(e.target.value)}
               />
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-10 w-10 rounded-xl border border-border bg-card overflow-hidden flex items-center justify-center shrink-0">
+                    {croppedFolderPreviewUrl ? (
+                      <img
+                        src={croppedFolderPreviewUrl}
+                        alt="Folder preview"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <Folder className="h-4 w-4 text-muted-foreground" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-foreground">
+                      Folder Image (Optional)
+                    </div>
+                    <div className="text-[11px] text-muted-foreground truncate">
+                      Cropped to 512×512 before upload
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <input
+                    ref={newFolderImgInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleImagePicked('new-folder-avatar')}
+                  />
+                  {croppedFolderPreviewUrl && (
+                    <button
+                      type="button"
+                      onClick={clearPendingFolderImage}
+                      aria-label="Clear folder image"
+                      className="h-8 w-8 rounded-lg border border-border text-muted-foreground hover:text-destructive flex items-center justify-center"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  <ThemeButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Camera className="h-3.5 w-3.5" />}
+                    onClick={() => newFolderImgInputRef.current?.click()}
+                  >
+                    {croppedFolderPreviewUrl ? 'Change' : 'Choose'}
+                  </ThemeButton>
+                </div>
+              </div>
               <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 p-3">
                 <div>
                   <div className="text-xs font-semibold text-foreground">Private Folder</div>
@@ -468,6 +668,50 @@ export const WorkspacePage: FC = () => {
           </DialogContent>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <ImageCropperModal
+        open={Boolean(cropTarget)}
+        imageFile={cropTarget?.file || null}
+        title={
+          cropTarget?.mode === 'workspace-avatar'
+            ? 'Crop Workspace Image'
+            : cropTarget?.mode === 'workspace-cover'
+              ? 'Crop Workspace Banner'
+              : 'Crop Folder Image'
+        }
+        description={
+          cropTarget?.mode === 'workspace-cover'
+            ? 'Frame your 1200×400 widescreen workspace banner. Only the cropped dimensions will be stored.'
+            : 'Frame your 512×512 square image. Only the cropped dimensions will be stored.'
+        }
+        aspect={cropTarget?.mode === 'workspace-cover' ? 3 : 1}
+        cropShape="rect"
+        outputWidth={cropTarget?.mode === 'workspace-cover' ? 1200 : 512}
+        outputHeight={cropTarget?.mode === 'workspace-cover' ? 400 : 512}
+        isSubmitting={
+          cropTarget?.mode === 'workspace-avatar'
+            ? isUploadingAvatar
+            : cropTarget?.mode === 'workspace-cover'
+              ? isUploadingCover
+              : false
+        }
+        onCancel={() => setCropTarget(null)}
+        onCropComplete={async (croppedFile) => {
+          if (!cropTarget) return
+          if (cropTarget.mode === 'workspace-avatar') {
+            await uploadWorkspaceAvatar(croppedFile)
+            setCropTarget(null)
+          } else if (cropTarget.mode === 'workspace-cover') {
+            await uploadWorkspaceCover(croppedFile)
+            setCropTarget(null)
+          } else {
+            clearPendingFolderImage()
+            setCroppedFolderFile(croppedFile)
+            setCroppedFolderPreviewUrl(URL.createObjectURL(croppedFile))
+            setCropTarget(null)
+          }
+        }}
+      />
     </div>
   )
 }

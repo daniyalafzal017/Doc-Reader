@@ -120,6 +120,42 @@ export const folderService = {
     )
   },
 
+  uploadFolderAvatar: async (
+    folderId: string,
+    file: File
+  ): Promise<WorkspaceFolder> => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return apiClient.postFormData<WorkspaceFolder>(
+      API_ENDPOINTS.FOLDERS.AVATAR_UPLOAD(folderId),
+      formData
+    )
+  },
+
+  removeFolderAvatar: async (folderId: string): Promise<WorkspaceFolder> => {
+    return apiClient.delete<WorkspaceFolder>(
+      API_ENDPOINTS.FOLDERS.AVATAR_DELETE(folderId)
+    )
+  },
+
+  uploadFolderCover: async (
+    folderId: string,
+    file: File
+  ): Promise<WorkspaceFolder> => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return apiClient.postFormData<WorkspaceFolder>(
+      API_ENDPOINTS.FOLDERS.COVER_UPLOAD(folderId),
+      formData
+    )
+  },
+
+  removeFolderCover: async (folderId: string): Promise<WorkspaceFolder> => {
+    return apiClient.delete<WorkspaceFolder>(
+      API_ENDPOINTS.FOLDERS.COVER_DELETE(folderId)
+    )
+  },
+
   listUsers: async (
     params?: PaginationQueryParams | string
   ): Promise<PaginatedResponse<UserAccount>> => {

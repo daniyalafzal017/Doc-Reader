@@ -163,6 +163,35 @@ export function useManageWorkspaceDetail(workspaceId?: string) {
     },
   })
 
+  const invalidateDetailScope = () => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.workspaces.detail(workspaceId, userId),
+    })
+  }
+
+  const uploadAvatarMutation = useMutation({
+    mutationFn: (file: File) =>
+      workspaceService.uploadWorkspaceAvatar(workspaceId || '', file),
+    onSuccess: invalidateDetailScope,
+  })
+
+  const removeAvatarMutation = useMutation({
+    mutationFn: () => workspaceService.removeWorkspaceAvatar(workspaceId || ''),
+    onSuccess: invalidateDetailScope,
+  })
+
+  const uploadCoverMutation = useMutation({
+    mutationFn: (file: File) =>
+      workspaceService.uploadWorkspaceCover(workspaceId || '', file),
+    onSuccess: invalidateDetailScope,
+  })
+
+  const removeCoverMutation = useMutation({
+    mutationFn: () => workspaceService.removeWorkspaceCover(workspaceId || ''),
+    onSuccess: invalidateDetailScope,
+  })
+
   return {
     workspace: detailQuery.data,
     isLoading: detailQuery.isLoading,
@@ -173,5 +202,13 @@ export function useManageWorkspaceDetail(workspaceId?: string) {
     isDeleting: deleteMutation.isPending,
     leaveWorkspace: leaveMutation.mutateAsync,
     isLeaving: leaveMutation.isPending,
+    uploadAvatar: uploadAvatarMutation.mutateAsync,
+    isUploadingAvatar: uploadAvatarMutation.isPending,
+    removeAvatar: removeAvatarMutation.mutateAsync,
+    isRemovingAvatar: removeAvatarMutation.isPending,
+    uploadCover: uploadCoverMutation.mutateAsync,
+    isUploadingCover: uploadCoverMutation.isPending,
+    removeCover: removeCoverMutation.mutateAsync,
+    isRemovingCover: removeCoverMutation.isPending,
   }
 }

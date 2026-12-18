@@ -116,7 +116,7 @@ export const AdminSidebar: FC<AdminSidebarProps> = ({
                 className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-all ${
                   isActive
                     ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                    : 'text-foreground/75 hover:text-foreground hover:bg-muted/70'
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -127,7 +127,7 @@ export const AdminSidebar: FC<AdminSidebarProps> = ({
                   <span
                     className={`text-[11px] px-1.5 py-0.2 rounded-md font-semibold ${
                       isActive
-                        ? 'bg-white/20 text-white'
+                        ? 'bg-primary-foreground/20 text-primary-foreground'
                         : 'bg-secondary text-secondary-foreground'
                     }`}
                   >

@@ -55,7 +55,7 @@ export const NotificationBell: FC = () => {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="h-9 w-9 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors relative"
+          className="h-9 w-9 rounded-lg border border-border bg-card text-foreground/80 hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors relative"
           title={
             isStreamConnected
               ? 'Live SSE Notifications (Connected)'
