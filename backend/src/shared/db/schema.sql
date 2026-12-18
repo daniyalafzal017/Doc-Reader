@@ -148,3 +148,65 @@ ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS location TEXT NOT NULL DEFAUL
 ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS cover_image TEXT;
 ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS avatar_storage_key TEXT;
 ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS cover_storage_key TEXT;
+
+-- ==============================================================================
+-- AI Document Analyses & LangChain Hybrid Vector + Full-Text RAG Chunks
+-- ==============================================================================
+
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE TABLE IF NOT EXISTS document_ai_analyses (
+  document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+  pipeline_type TEXT NOT NULL DEFAULT 'document',
+  status TEXT NOT NULL DEFAULT 'pending',
+  provider TEXT,
+  model TEXT,
+  summary TEXT NOT NULL DEFAULT '',
+  explanation TEXT NOT NULL DEFAULT '',
+  extracted_text TEXT NOT NULL DEFAULT '',
+  ocr_text TEXT NOT NULL DEFAULT '',
+  transcript TEXT NOT NULL DEFAULT '',
+  frame_insights JSONB NOT NULL DEFAULT '[]'::jsonb,
+  headings JSONB NOT NULL DEFAULT '[]'::jsonb,
+  tables JSONB NOT NULL DEFAULT '[]'::jsonb,
+  key_points JSONB NOT NULL DEFAULT '[]'::jsonb,
+  entities JSONB NOT NULL DEFAULT '[]'::jsonb,
+  tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  error_message TEXT,
+  latency_ms INT NOT NULL DEFAULT 0,
+  analyzed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS document_chunks (
+  id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+  chunk_index INT NOT NULL,
+  content TEXT NOT NULL,
+  content_tsv TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', coalesce(content, ''))) STORED,
+  embedding vector(768),
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_ai_analyses_folder
+  ON document_ai_analyses(folder_id, status);
+CREATE INDEX IF NOT EXISTS idx_document_ai_analyses_workspace
+  ON document_ai_analyses(workspace_id, status);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_doc
+  ON document_chunks(document_id, chunk_index);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_folder
+  ON document_chunks(folder_id);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_workspace
+  ON document_chunks(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_tsv
+  ON document_chunks USING GIN (content_tsv);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_embedding
+  ON document_chunks USING hnsw (embedding vector_cosine_ops);

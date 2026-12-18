@@ -1,0 +1,125 @@
+export type AiProviderId = 'neon' | 'groq' | 'gemini' | 'openrouter'
+
+export type AiPipelineType =
+  | 'image'
+  | 'scanned_pdf'
+  | 'normal_pdf'
+  | 'video'
+  | 'audio'
+  | 'document'
+  | 'spreadsheet'
+  | 'code'
+  | 'other'
+
+export type AiAnalysisStatus =
+  | 'not_analyzed'
+  | 'pending'
+  | 'processing'
+  | 'completed'
+  | 'failed'
+
+export type OcrProgressStage =
+  | 'queued'
+  | 'downloading'
+  | 'extracting'
+  | 'ocr'
+  | 'analyzing'
+  | 'indexing'
+  | 'completed'
+  | 'failed'
+
+export interface OcrProgressEvent {
+  documentId: string
+  folderId: string
+  workspaceId: string
+  fileName: string
+  pipelineType: AiPipelineType
+  stage: OcrProgressStage
+  progress: number
+  message: string
+  updatedAt: string
+}
+
+export interface FrameInsight {
+  timestampSec: number
+  description: string
+  detectedText?: string
+}
+
+export interface ExtractedTable {
+  title: string
+  headers: string[]
+  rows: string[][]
+}
+
+export interface DocumentAiAnalysis {
+  documentId: string
+  workspaceId?: string
+  folderId?: string
+  pipelineType: AiPipelineType
+  status: AiAnalysisStatus
+  provider?: string | null
+  model?: string | null
+  summary: string
+  explanation: string
+  extractedText: string
+  ocrText: string
+  transcript: string
+  frameInsights: FrameInsight[]
+  headings: string[]
+  tables: ExtractedTable[]
+  keyPoints: string[]
+  entities: string[]
+  tags: string[]
+  metadata: Record<string, unknown>
+  chunksCount?: number
+  errorMessage?: string | null
+  latencyMs: number
+  analyzedAt?: string | null
+  createdAt?: string | null
+  updatedAt?: string | null
+}
+
+export interface RagCitation {
+  chunkId: string
+  documentId: string
+  documentName: string
+  folderId: string
+  workspaceId: string
+  chunkIndex: number
+  excerpt: string
+  score: number
+}
+
+export interface RagQueryPayload {
+  question: string
+  documentId?: string
+  documentIds?: string[]
+  userIds?: string[]
+  folderId?: string
+  workspaceId?: string
+  topK?: number
+  provider?: AiProviderId
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>
+}
+
+export interface RagQueryScopeInfo {
+  mode: 'files' | 'users' | 'folder' | 'workspace'
+  boundFiles: Array<{ id: string; name: string }>
+  boundUsers: Array<{ id: string; name: string }>
+}
+
+export interface RagQueryResponse {
+  answer: string
+  citations: RagCitation[]
+  provider: string
+  model: string
+  latencyMs: number
+  retrievalMode: 'hybrid' | 'fulltext' | 'fallback'
+  scope?: RagQueryScopeInfo
+  usage?: {
+    promptTokens: number
+    completionTokens: number
+    totalTokens: number
+  }
+}

@@ -64,6 +64,7 @@ export interface UpdateFileInput {
   summary?: string
   tags?: string[]
   folderId?: string
+  status?: string
 }
 
 export interface SearchFilesInput {

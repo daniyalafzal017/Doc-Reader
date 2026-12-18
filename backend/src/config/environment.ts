@@ -51,11 +51,14 @@ export const env = {
   neonAiGatewayToken: process.env.NEON_AI_GATEWAY_TOKEN || '',
 
   // Optional Free-Tier LLM Providers
-  defaultAiProvider: (process.env.DEFAULT_AI_PROVIDER || 'neon') as
-    | 'neon'
-    | 'groq'
-    | 'gemini'
-    | 'openrouter',
+  defaultAiProvider: (process.env.DEFAULT_AI_PROVIDER ||
+    (process.env.GEMINI_API_KEY
+      ? 'gemini'
+      : process.env.GROQ_API_KEY
+        ? 'groq'
+        : process.env.OPENROUTER_API_KEY
+          ? 'openrouter'
+          : 'neon')) as 'neon' | 'groq' | 'gemini' | 'openrouter',
   groqApiKey: process.env.GROQ_API_KEY || '',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   openRouterApiKey: process.env.OPENROUTER_API_KEY || '',

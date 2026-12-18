@@ -1,0 +1,47 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useAuthStore } from '../../../store/useAuthStore'
+import { queryKeys } from '../../../config/queryKeys'
+import { aiService } from '../services/aiService'
+import type { AiProviderId, RagQueryPayload } from '../types'
+
+export const useDocumentAiAnalysis = (fileId?: string) => {
+  const { isAuthenticated } = useAuthStore()
+
+  return useQuery({
+    queryKey: queryKeys.ai.analysis(fileId),
+    queryFn: () => aiService.getDocumentAnalysis(fileId!),
+    enabled: isAuthenticated && Boolean(fileId),
+    retry: false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      return status === 'processing' || status === 'pending' ? 3000 : false
+    },
+  })
+}
+
+export const useAnalyzeDocument = (fileId?: string, folderId?: string) => {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (payload: { force?: boolean; provider?: AiProviderId } = {}) => {
+      if (!fileId) throw new Error('No file selected for AI analysis')
+      return aiService.analyzeDocument(fileId, payload)
+    },
+    onSuccess: (data) => {
+      if (fileId) {
+        queryClient.setQueryData(queryKeys.ai.analysis(fileId), data)
+        queryClient.invalidateQueries({ queryKey: queryKeys.ai.analysis(fileId) })
+        queryClient.invalidateQueries({ queryKey: queryKeys.documents.detail(fileId) })
+      }
+      if (folderId) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.folders.docsAll(folderId) })
+      }
+    },
+  })
+}
+
+export const useRagQuery = () => {
+  return useMutation({
+    mutationFn: (payload: RagQueryPayload) => aiService.queryRag(payload),
+  })
+}

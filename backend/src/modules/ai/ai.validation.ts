@@ -18,3 +18,28 @@ export const chatBodySchema = z
   .refine((v) => Boolean(v.prompt || (v.messages && v.messages.length > 0)), {
     message: 'Either prompt or messages is required',
   })
+
+export const analyzeDocumentBodySchema = z.object({
+  force: z.boolean().optional(),
+  provider: z.enum(['neon', 'groq', 'gemini', 'openrouter']).optional(),
+})
+
+export const ragQueryBodySchema = z.object({
+  question: z.string().trim().min(1, 'Question is required').max(2000),
+  documentId: z.string().trim().min(1).optional(),
+  documentIds: z.array(z.string().trim().min(1)).max(15).optional(),
+  userIds: z.array(z.string().trim().min(1)).max(15).optional(),
+  folderId: z.string().trim().min(1).optional(),
+  workspaceId: z.string().trim().min(1).optional(),
+  topK: z.number().int().min(1).max(15).optional(),
+  provider: z.enum(['neon', 'groq', 'gemini', 'openrouter']).optional(),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().max(4000),
+      })
+    )
+    .max(12)
+    .optional(),
+})

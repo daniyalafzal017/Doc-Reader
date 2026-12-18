@@ -17,6 +17,7 @@ import {
   UserPlus,
   Eye,
   Pencil,
+  Sparkles,
 } from 'lucide-react'
 import {
   ThemeButton,
@@ -51,6 +52,8 @@ import { folderService } from '../services/folderService'
 import { useWorkspace } from '../../workspace/hooks/useWorkspace'
 import { useAuthStore } from '../../../store/useAuthStore'
 import { PaginationControls } from '../../../components/common/PaginationControls'
+import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
+import { FolderAiAssistant } from '../../ai/components/FolderAiAssistant'
 import type { FolderMemberRole } from '../types'
 
 interface DisplayDocRow {
@@ -114,6 +117,8 @@ export const FolderDetailPage: FC = () => {
   const [editFolderPrivate, setEditFolderPrivate] = useState(false)
   const [editFolderError, setEditFolderError] = useState<string | null>(null)
   const [showDeleteFolderDialog, setShowDeleteFolderDialog] = useState(false)
+  const [activeTab, setActiveTab] = useState<'files' | 'ai'>('files')
+  const progressByDocId = useOcrProgressStore((s) => s.progressByDocId)
 
   const { workspace } = useWorkspace(workspaceId)
   const {
@@ -340,30 +345,52 @@ export const FolderDetailPage: FC = () => {
     }
   }
 
-  const docsList: DisplayDocRow[] = documents.map((d) => ({
-    id: d.id,
-    name: d.name,
-    size: d.sizeFormatted,
-    updatedAt: new Date(d.updatedAt).toLocaleDateString(),
-    type: d.extension.toUpperCase(),
-    mimeType: d.type,
-    extension: d.extension,
-    fileCategory: d.fileCategory,
-    mediaUrl: d.downloadUrl || '',
-    status: d.status === 'ready' || d.status === 'indexed' ? 'Indexed' : d.status,
-    author: {
-      id: d.author?.id,
-      name: d.author?.name || 'Workspace Member',
-      avatar: d.author?.avatar,
-      email: d.author?.email,
-    },
-    summary: d.summary,
-    tags: d.tags || [],
-  }))
+  const docsList: Array<
+    DisplayDocRow & { isOcrProcessing?: boolean; ocrPct?: number; ocrMessage?: string }
+  > = documents.map((d) => {
+    const live = progressByDocId[d.id]
+    const isOcrProcessing = Boolean(
+      (live && live.stage !== 'completed' && live.stage !== 'failed') ||
+        d.status === 'processing'
+    )
+    const ocrPct = live?.progress ?? 15
+    const ocrMessage = live?.message || 'Extracting text via OCR...'
+    return {
+      id: d.id,
+      name: d.name,
+      size: d.sizeFormatted,
+      updatedAt: new Date(d.updatedAt).toLocaleDateString(),
+      type: d.extension.toUpperCase(),
+      mimeType: d.type,
+      extension: d.extension,
+      fileCategory: d.fileCategory,
+      mediaUrl: d.downloadUrl || '',
+      status: isOcrProcessing
+        ? 'processing'
+        : d.status === 'ready' || d.status === 'indexed'
+          ? 'Indexed'
+          : d.status,
+      author: {
+        id: d.author?.id,
+        name: d.author?.name || 'Workspace Member',
+        avatar: d.author?.avatar,
+        email: d.author?.email,
+      },
+      summary: isOcrProcessing
+        ? `OCR in progress (${ocrPct}%) — ${ocrMessage}`
+        : d.summary,
+      tags: d.tags || [],
+      isOcrProcessing,
+      ocrPct,
+      ocrMessage,
+    }
+  })
 
   const filteredDocs = docsList
 
-  const docColumns: TableColumn<DisplayDocRow>[] = [
+  const docColumns: TableColumn<
+    DisplayDocRow & { isOcrProcessing?: boolean; ocrPct?: number }
+  >[] = [
     {
       id: 'name',
       header: 'File Name',
@@ -394,12 +421,18 @@ export const FolderDetailPage: FC = () => {
     {
       id: 'status',
       header: 'Status',
-      cell: (doc) => (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
-          <CheckCircle2 className="h-3 w-3" />
-          {doc.status}
-        </span>
-      ),
+      cell: (doc) =>
+        doc.isOcrProcessing ? (
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/25">
+            <Spinner size="sm" />
+            OCR {doc.ocrPct ?? 15}%
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
+            <CheckCircle2 className="h-3 w-3" />
+            {doc.status}
+          </span>
+        ),
     },
     {
       id: 'author',
@@ -693,119 +726,153 @@ export const FolderDetailPage: FC = () => {
         </div>
       </div>
 
-      {/* Search & Actions Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative w-full sm:w-72">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Search files in folder..."
-            value={searchDoc}
-            onChange={(e) => setSearchDoc(e.target.value)}
-            className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-          />
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Filter className="h-3.5 w-3.5" />
-            <span>
-              Showing {filteredDocs.length} of {docsTotalCount} files
-            </span>
-          </div>
-          <ViewToggle view={viewMode} onChange={setViewMode} />
-        </div>
+      {/* Folder Tabs: Files vs AI Assistant */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border/50 pb-3">
+        <ThemeButton
+          type="button"
+          size="sm"
+          variant={activeTab === 'files' ? 'primary' : 'ghost'}
+          leftIcon={<FileText className="h-3.5 w-3.5" />}
+          onClick={() => setActiveTab('files')}
+        >
+          Files ({docsTotalCount})
+        </ThemeButton>
+        <ThemeButton
+          type="button"
+          size="sm"
+          variant={activeTab === 'ai' ? 'primary' : 'ghost'}
+          leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+          onClick={() => setActiveTab('ai')}
+        >
+          AI Assistant (RAG)
+        </ThemeButton>
       </div>
 
-      {/* Documents View */}
-      {filteredDocs.length === 0 ? (
-        <div className="p-12 text-center rounded-xl border border-dashed border-border bg-card">
-          <FileText className="h-10 w-10 text-muted-foreground mx-auto mb-3 opacity-40" />
-          <h3 className="text-sm font-semibold text-foreground">
-            No files in this folder yet
-          </h3>
-          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-            Upload any file type (PDF, DOCX, images, audio, video, ZIP, code, spreadsheets) directly to Neon Object Storage.
-          </p>
-          {permissions.canUploadFiles && (
-            <div className="mt-4">
-              <ThemeButton
-                variant="primary"
-                size="sm"
-                leftIcon={<Plus className="h-3.5 w-3.5" />}
-                isLoading={isUploading}
-                loadingText="Uploading..."
-                onClick={handleTriggerFilePicker}
-              >
-                Upload First File
-              </ThemeButton>
+      {activeTab === 'ai' ? (
+        <FolderAiAssistant
+          workspaceId={workspace?.id || folder.workspaceId}
+          folderId={folder.id}
+          folderName={folder.name}
+          files={documents}
+          members={members}
+        />
+      ) : (
+        <>
+          {/* Search & Actions Bar */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative w-full sm:w-72">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <input
+                type="text"
+                placeholder="Search files in folder..."
+                value={searchDoc}
+                onChange={(e) => setSearchDoc(e.target.value)}
+                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              />
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Filter className="h-3.5 w-3.5" />
+                <span>
+                  Showing {filteredDocs.length} of {docsTotalCount} files
+                </span>
+              </div>
+              <ViewToggle view={viewMode} onChange={setViewMode} />
+            </div>
+          </div>
+
+          {/* Documents View */}
+          {filteredDocs.length === 0 ? (
+            <div className="p-12 text-center rounded-xl border border-dashed border-border bg-card">
+              <FileText className="h-10 w-10 text-muted-foreground mx-auto mb-3 opacity-40" />
+              <h3 className="text-sm font-semibold text-foreground">
+                No files in this folder yet
+              </h3>
+              <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+                Upload any file type (PDF, DOCX, images, audio, video, ZIP, code, spreadsheets) directly to Neon Object Storage.
+              </p>
+              {permissions.canUploadFiles && (
+                <div className="mt-4">
+                  <ThemeButton
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus className="h-3.5 w-3.5" />}
+                    isLoading={isUploading}
+                    loadingText="Uploading..."
+                    onClick={handleTriggerFilePicker}
+                  >
+                    Upload First File
+                  </ThemeButton>
+                </div>
+              )}
+            </div>
+          ) : viewMode === 'list' ? (
+            <div className="space-y-4">
+              <div className="overflow-x-auto">
+                <DataTable
+                  columns={docColumns}
+                  data={filteredDocs}
+                  keyExtractor={(d) => d.id}
+                  onRowClick={(doc) =>
+                    navigate(
+                      `/workspaces/${workspace?.id || folder.workspaceId}/folders/${folder.id}/files/${doc.id}`
+                    )
+                  }
+                  hoverable
+                />
+              </div>
+              <LoadMorePagination
+                loadedCount={filteredDocs.length}
+                totalCount={docsTotalCount}
+                hasNextPage={hasMoreDocs}
+                isLoadingMore={isFetchingMoreDocs}
+                onLoadMore={() => void fetchMoreDocs()}
+                itemLabel="files"
+              />
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                {filteredDocs.map((doc, idx) => (
+                  <ContentCard
+                    key={doc.id}
+                    title={doc.name}
+                    description={doc.summary}
+                    size={doc.size}
+                    format={doc.type}
+                    extension={doc.extension}
+                    mediaUrl={doc.mediaUrl}
+                    status={doc.status}
+                    author={doc.author}
+                    updatedAt={doc.updatedAt}
+                    tags={doc.tags}
+                    onClick={() =>
+                      navigate(
+                        `/workspaces/${workspace?.id || folder.workspaceId}/folders/${folder.id}/files/${doc.id}`
+                      )
+                    }
+                    onPreview={() => void openFilePreviewAtIndex(idx, filteredDocs)}
+                    onDownload={() => void handleOpenPresignedUrl(doc.id, true)}
+                    onDelete={
+                      permissions.canDeleteFiles
+                        ? () => setDeleteDocTarget({ id: doc.id, name: doc.name })
+                        : undefined
+                    }
+                  />
+                ))}
+              </div>
+              <LoadMorePagination
+                loadedCount={filteredDocs.length}
+                totalCount={docsTotalCount}
+                hasNextPage={hasMoreDocs}
+                isLoadingMore={isFetchingMoreDocs}
+                onLoadMore={() => void fetchMoreDocs()}
+                itemLabel="files"
+              />
             </div>
           )}
-        </div>
-      ) : viewMode === 'list' ? (
-        <div className="space-y-4">
-          <div className="overflow-x-auto">
-            <DataTable
-              columns={docColumns}
-              data={filteredDocs}
-              keyExtractor={(d) => d.id}
-              onRowClick={(doc) =>
-                navigate(
-                  `/workspaces/${workspace?.id || folder.workspaceId}/folders/${folder.id}/files/${doc.id}`
-                )
-              }
-              hoverable
-            />
-          </div>
-          <LoadMorePagination
-            loadedCount={filteredDocs.length}
-            totalCount={docsTotalCount}
-            hasNextPage={hasMoreDocs}
-            isLoadingMore={isFetchingMoreDocs}
-            onLoadMore={() => void fetchMoreDocs()}
-            itemLabel="files"
-          />
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {filteredDocs.map((doc, idx) => (
-              <ContentCard
-                key={doc.id}
-                title={doc.name}
-                description={doc.summary}
-                size={doc.size}
-                format={doc.type}
-                extension={doc.extension}
-                mediaUrl={doc.mediaUrl}
-                status={doc.status}
-                author={doc.author}
-                updatedAt={doc.updatedAt}
-                tags={doc.tags}
-                onClick={() =>
-                  navigate(
-                    `/workspaces/${workspace?.id || folder.workspaceId}/folders/${folder.id}/files/${doc.id}`
-                  )
-                }
-                onPreview={() => void openFilePreviewAtIndex(idx, filteredDocs)}
-                onDownload={() => void handleOpenPresignedUrl(doc.id, true)}
-                onDelete={
-                  permissions.canDeleteFiles
-                    ? () => setDeleteDocTarget({ id: doc.id, name: doc.name })
-                    : undefined
-                }
-              />
-            ))}
-          </div>
-          <LoadMorePagination
-            loadedCount={filteredDocs.length}
-            totalCount={docsTotalCount}
-            hasNextPage={hasMoreDocs}
-            isLoadingMore={isFetchingMoreDocs}
-            onLoadMore={() => void fetchMoreDocs()}
-            itemLabel="files"
-          />
-        </div>
+        </>
       )}
 
       {/* Reusable Universal File Viewer Modal */}

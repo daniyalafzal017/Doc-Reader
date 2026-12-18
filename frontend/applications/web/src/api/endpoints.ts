@@ -120,6 +120,9 @@ export const API_ENDPOINTS = {
   AI: {
     MODELS: '/api/ai/models',
     CHAT: '/api/ai/chat',
+    DOCUMENT_ANALYSIS: (fileId: string) => `/api/ai/documents/${fileId}/analysis`,
+    ANALYZE_DOCUMENT: (fileId: string) => `/api/ai/documents/${fileId}/analyze`,
+    RAG_QUERY: '/api/ai/rag/query',
   },
 
   HEALTH: {

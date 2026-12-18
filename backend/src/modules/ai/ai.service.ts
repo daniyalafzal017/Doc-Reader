@@ -1,5 +1,6 @@
 import {
   chatCompletion,
+  FREE_PROVIDER_MODELS,
   listGatewayModels,
   type AiProviderId,
 } from '../../config/ai.js'
@@ -11,7 +12,12 @@ import type { ChatRequestInput } from './ai.types.js'
 export const AiService = {
   async getModels() {
     return cache.getOrSet('ai:models', 60, async () => {
-      const gateway = await listGatewayModels()
+      const gateway = await listGatewayModels().catch(() => ({
+        models: [],
+        enabledCount: 0,
+        unavailableReason: 'Using live free cloud AI providers',
+        recoveryUrl: undefined,
+      }))
       return {
         defaultProvider: env.defaultAiProvider,
         neonGateway: {
@@ -25,17 +31,31 @@ export const AiService = {
         freeProviders: {
           groq: {
             configured: Boolean(env.groqApiKey),
-            defaultModel: 'llama-3.3-70b-versatile',
+            defaultModel: FREE_PROVIDER_MODELS.groq.text,
+            audioModel: FREE_PROVIDER_MODELS.groq.whisper,
           },
           gemini: {
             configured: Boolean(env.geminiApiKey),
-            defaultModel: 'gemini-2.0-flash',
+            defaultModel: FREE_PROVIDER_MODELS.gemini.text,
+            visionModel: FREE_PROVIDER_MODELS.gemini.vision,
+            embeddingModel: FREE_PROVIDER_MODELS.gemini.embedding,
           },
           openrouter: {
             configured: Boolean(env.openRouterApiKey),
-            defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+            defaultModel: FREE_PROVIDER_MODELS.openrouter.text,
+            visionModel: FREE_PROVIDER_MODELS.openrouter.vision,
           },
         },
+        pipelines: [
+          'image',
+          'scanned_pdf',
+          'normal_pdf',
+          'video',
+          'audio',
+          'document',
+          'spreadsheet',
+          'code',
+        ],
       }
     })
   },
@@ -47,7 +67,7 @@ export const AiService = {
         : [{ role: 'user' as const, content: input.prompt || '' }]
 
     const chosenProvider: AiProviderId =
-      input.provider || env.defaultAiProvider || 'neon'
+      input.provider || env.defaultAiProvider || 'groq'
     const start = Date.now()
 
     try {
@@ -90,7 +110,7 @@ export const AiService = {
           provider: chosenProvider,
           hint:
             chosenProvider === 'neon'
-              ? 'If using Neon AI Gateway on a Free plan, add prepaid AI credits on your Neon Billing page or set GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY in .env.'
+              ? 'If using Neon AI Gateway on a Free plan, add prepaid AI credits or configure GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY in .env.local.'
               : undefined,
         },
       }

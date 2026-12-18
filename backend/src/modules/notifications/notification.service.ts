@@ -110,4 +110,23 @@ export const NotificationService = {
       recipientUserIds: recipients,
     })
   },
+
+  /**
+   * Push an ephemeral live SSE frame (e.g. `ocr_progress`) to all active
+   * collaborators in a folder without persisting a notification row.
+   */
+  async emitFolderLiveEvent(
+    folderId: string,
+    eventName: string,
+    payload: unknown,
+    extraRecipientIds: string[] = []
+  ): Promise<void> {
+    const memberIds = await NotificationModel.getFolderRecipientIds(folderId)
+    const uniqueRecipients = Array.from(
+      new Set([...memberIds, ...extraRecipientIds].filter(Boolean))
+    )
+    for (const userId of uniqueRecipients) {
+      NotificationHub.emitToUser(userId, eventName, payload)
+    }
+  },
 }

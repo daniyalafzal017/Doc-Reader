@@ -1,0 +1,413 @@
+import { type AiProviderId } from '../../config/ai.js'
+import { cache } from '../../config/redis.js'
+import { getObjectBuffer } from '../../config/storage.js'
+import { HttpError } from '../../middlewares/error.middleware.js'
+import { hasFolderPermission } from '../../shared/constants/roles.js'
+import { FileModel } from '../files/file.model.js'
+import { FolderModel } from '../folders/folder.model.js'
+import { NotificationService } from '../notifications/notification.service.js'
+import { AiAnalysisModel } from './ai.analysis.model.js'
+import { AiModel } from './ai.model.js'
+import type {
+  AiPipelineType,
+  AnalyzeDocumentInput,
+  DocumentAiAnalysisDto,
+  OcrProgressEvent,
+  OcrProgressStage,
+  PipelineExtractionResult,
+  ProgressReporter,
+} from './ai.types.js'
+import { runDocumentPipeline } from './pipelines/document.pipeline.js'
+import { runImagePipeline } from './pipelines/image.pipeline.js'
+import { runPdfPipeline } from './pipelines/pdf.pipeline.js'
+import { runVideoOrAudioPipeline } from './pipelines/video.pipeline.js'
+import { RagService } from './rag.service.js'
+
+const inFlightAnalyses = new Map<string, Promise<DocumentAiAnalysisDto>>()
+
+function inferInitialPipelineType(
+  extension: string,
+  fileCategory: string,
+  mimeType: string | null
+): AiPipelineType {
+  const ext = extension.toLowerCase().replace(/^\./, '')
+  if (fileCategory === 'image' || mimeType?.startsWith('image/')) return 'image'
+  if (ext === 'pdf' || mimeType === 'application/pdf') return 'normal_pdf'
+  if (fileCategory === 'video' || mimeType?.startsWith('video/')) return 'video'
+  if (fileCategory === 'audio' || mimeType?.startsWith('audio/')) return 'audio'
+  if (fileCategory === 'spreadsheet' || ['xlsx', 'xls', 'csv', 'ods'].includes(ext)) {
+    return 'spreadsheet'
+  }
+  if (fileCategory === 'code') return 'code'
+  if (fileCategory === 'document') return 'document'
+  return 'other'
+}
+
+function emptyNotAnalyzedDto(documentId: string, pipelineType: AiPipelineType): DocumentAiAnalysisDto {
+  return {
+    documentId,
+    pipelineType,
+    status: 'not_analyzed',
+    summary: '',
+    explanation: '',
+    extractedText: '',
+    ocrText: '',
+    transcript: '',
+    frameInsights: [],
+    headings: [],
+    tables: [],
+    keyPoints: [],
+    entities: [],
+    tags: [],
+    metadata: {},
+    chunksCount: 0,
+    latencyMs: 0,
+  }
+}
+
+async function emitProgress(
+  target: {
+    documentId: string
+    folderId: string
+    workspaceId: string
+    fileName: string
+    pipelineType: AiPipelineType
+  },
+  stage: OcrProgressStage,
+  progress: number,
+  message: string,
+  actingUserId?: string
+): Promise<void> {
+  const payload: OcrProgressEvent = {
+    documentId: target.documentId,
+    folderId: target.folderId,
+    workspaceId: target.workspaceId,
+    fileName: target.fileName,
+    pipelineType: target.pipelineType,
+    stage,
+    progress: Math.max(0, Math.min(100, Math.round(progress))),
+    message,
+    updatedAt: new Date().toISOString(),
+  }
+  await NotificationService.emitFolderLiveEvent(
+    target.folderId,
+    'ocr_progress',
+    payload,
+    actingUserId ? [actingUserId] : []
+  ).catch(() => {})
+}
+
+async function verifyDocumentAccess(fileId: string, actingUserId?: string) {
+  const file = await FileModel.findById(fileId)
+  if (!file || file.deleted_at) {
+    throw new HttpError(404, `File not found: ${fileId}`)
+  }
+
+  if (actingUserId) {
+    const folder = await FolderModel.findRawById(file.folder_id)
+    if (folder && folder.creator_id !== actingUserId) {
+      const role = await FolderModel.resolveUserRole(file.folder_id, actingUserId)
+      if (!hasFolderPermission(role, 'canViewFiles')) {
+        throw new HttpError(403, 'You do not have access to this file.')
+      }
+    }
+  }
+
+  return file
+}
+
+export const AiAnalysisService = {
+  async getDocumentAnalysis(
+    fileId: string,
+    actingUserId?: string
+  ): Promise<DocumentAiAnalysisDto> {
+    const file = await verifyDocumentAccess(fileId, actingUserId)
+    const existing = await AiAnalysisModel.findByDocumentId(fileId)
+    if (existing) return existing
+
+    return emptyNotAnalyzedDto(
+      fileId,
+      inferInitialPipelineType(file.extension, file.file_category, file.mime_type)
+    )
+  },
+
+  async analyzeDocument(
+    fileId: string,
+    actingUserId?: string,
+    actingUserName?: string,
+    options: AnalyzeDocumentInput = {}
+  ): Promise<DocumentAiAnalysisDto> {
+    const file = await verifyDocumentAccess(fileId, actingUserId)
+
+    if (!options.force) {
+      const existing = await AiAnalysisModel.findByDocumentId(fileId)
+      if (existing && existing.status === 'completed') {
+        return existing
+      }
+    }
+
+    const activePromise = inFlightAnalyses.get(fileId)
+    if (activePromise) {
+      return activePromise
+    }
+
+    const runPromise = (async (): Promise<DocumentAiAnalysisDto> => {
+      const start = Date.now()
+      const initialPipeline = inferInitialPipelineType(
+        file.extension,
+        file.file_category,
+        file.mime_type
+      )
+      const progressTarget = {
+        documentId: fileId,
+        folderId: file.folder_id,
+        workspaceId: file.workspace_id,
+        fileName: file.name,
+        pipelineType: initialPipeline,
+      }
+
+      const reportProgress: ProgressReporter = (stage, progress, message) => {
+        void emitProgress(progressTarget, stage, progress, message, actingUserId)
+      }
+
+      await FileModel.update(fileId, { status: 'processing' }).catch(() => {})
+      await AiAnalysisModel.upsertStatus({
+        documentId: fileId,
+        workspaceId: file.workspace_id,
+        folderId: file.folder_id,
+        pipelineType: initialPipeline,
+        status: 'processing',
+        errorMessage: null,
+      })
+
+      await emitProgress(
+        progressTarget,
+        'downloading',
+        15,
+        `Fetching "${file.name}" from Neon Object Storage...`,
+        actingUserId
+      )
+
+      try {
+        const { buffer, contentType } = await getObjectBuffer(
+          file.storage_key,
+          file.storage_bucket
+        )
+        const effectiveMime = file.mime_type || contentType || 'application/octet-stream'
+        const ext = (file.extension || '').toLowerCase().replace(/^\./, '')
+
+        let result: PipelineExtractionResult
+
+        if (file.file_category === 'image' || effectiveMime.startsWith('image/')) {
+          result = await runImagePipeline({
+            buffer,
+            fileName: file.name,
+            mimeType: effectiveMime,
+            preferredProvider: options.provider as AiProviderId | undefined,
+            onProgress: reportProgress,
+          })
+        } else if (ext === 'pdf' || effectiveMime === 'application/pdf') {
+          result = await runPdfPipeline({
+            buffer,
+            fileName: file.name,
+            preferredProvider: options.provider as AiProviderId | undefined,
+            onProgress: reportProgress,
+          })
+        } else if (
+          file.file_category === 'video' ||
+          effectiveMime.startsWith('video/') ||
+          file.file_category === 'audio' ||
+          effectiveMime.startsWith('audio/')
+        ) {
+          const isAudioOnly =
+            file.file_category === 'audio' || effectiveMime.startsWith('audio/')
+          result = await runVideoOrAudioPipeline({
+            buffer,
+            fileName: file.name,
+            mimeType: effectiveMime,
+            isAudioOnly,
+            preferredProvider: options.provider as AiProviderId | undefined,
+            onProgress: reportProgress,
+          })
+        } else {
+          result = await runDocumentPipeline({
+            buffer,
+            fileName: file.name,
+            extension: ext,
+            fileCategory: file.file_category,
+            preferredProvider: options.provider as AiProviderId | undefined,
+            onProgress: reportProgress,
+          })
+        }
+
+        progressTarget.pipelineType = result.pipelineType
+
+        await emitProgress(
+          progressTarget,
+          'indexing',
+          88,
+          'Indexing LangChain RAG chunks & vector embeddings...',
+          actingUserId
+        )
+
+        const latencyMs = Date.now() - start
+
+        const saved = await AiAnalysisModel.saveCompletedAnalysis({
+          documentId: fileId,
+          workspaceId: file.workspace_id,
+          folderId: file.folder_id,
+          latencyMs,
+          result,
+        })
+
+        const chunksCount = await RagService.indexDocument({
+          documentId: fileId,
+          workspaceId: file.workspace_id,
+          folderId: file.folder_id,
+          fileName: file.name,
+          result,
+        })
+
+        const currentSummary = (file.summary || '').trim()
+        const isDefaultSummary =
+          !currentSummary ||
+          currentSummary.startsWith('Uploaded ') ||
+          currentSummary.includes('to Neon Object Storage')
+        const existingTags = Array.isArray(file.tags)
+          ? (file.tags as unknown[]).map((t) => String(t))
+          : []
+        const mergedTags = Array.from(new Set([...existingTags, ...result.tags])).slice(0, 12)
+
+        await FileModel.update(fileId, {
+          summary: isDefaultSummary ? result.summary : undefined,
+          tags: mergedTags.length > 0 ? mergedTags : undefined,
+          status: 'ready',
+        }).catch(() => {})
+
+        await AiModel.logUsage({
+          userId: actingUserId || file.author_id || 'usr-1',
+          workspaceId: file.workspace_id,
+          provider: result.provider,
+          model: `${result.pipelineType}:${result.model}`,
+          latencyMs,
+          status: 'ok',
+        }).catch(() => {})
+
+        await cache.delByPrefix('folders:')
+        await cache.delByPrefix('workspaces:')
+
+        await emitProgress(
+          progressTarget,
+          'completed',
+          100,
+          'OCR & AI analysis complete — summary ready!',
+          actingUserId
+        )
+
+        await NotificationService.notifyFolderUsers(file.folder_id, {
+          actorUserId: actingUserId || file.author_id || null,
+          actorName: actingUserName || 'Intelli Docs AI',
+          workspaceId: file.workspace_id,
+          folderId: file.folder_id,
+          entityType: 'file',
+          entityId: fileId,
+          eventType: 'file.analyzed',
+          title: `OCR & AI ready for "${file.name}"`,
+          message: `Completed ${result.pipelineType.replace('_', ' ')} extraction (${chunksCount} RAG chunks indexed).`,
+          metadata: {
+            pipelineType: result.pipelineType,
+            provider: result.provider,
+            model: result.model,
+            chunksCount,
+          },
+          includeActor: true,
+        }).catch(() => {})
+
+        return { ...saved, chunksCount }
+      } catch (err) {
+        const errorMessage =
+          err instanceof Error ? err.message : 'Unexpected AI analysis error'
+
+        await FileModel.update(fileId, { status: 'error' }).catch(() => {})
+        await AiAnalysisModel.upsertStatus({
+          documentId: fileId,
+          workspaceId: file.workspace_id,
+          folderId: file.folder_id,
+          pipelineType: initialPipeline,
+          status: 'failed',
+          errorMessage,
+        }).catch(() => {})
+
+        await emitProgress(
+          progressTarget,
+          'failed',
+          0,
+          `OCR failed: ${errorMessage}`,
+          actingUserId
+        )
+
+        await AiModel.logUsage({
+          userId: actingUserId || file.author_id || 'usr-1',
+          workspaceId: file.workspace_id,
+          provider: options.provider || 'auto',
+          model: initialPipeline,
+          latencyMs: Date.now() - start,
+          status: 'error',
+          errorMessage,
+        }).catch(() => {})
+
+        throw err
+      } finally {
+        inFlightAnalyses.delete(fileId)
+      }
+    })()
+
+    inFlightAnalyses.set(fileId, runPromise)
+    return runPromise
+  },
+
+  queueDocumentAnalysis(
+    fileId: string,
+    actingUserId?: string,
+    actingUserName?: string,
+    hint?: {
+      workspaceId: string
+      folderId: string
+      fileName: string
+      fileCategory: string
+      extension: string
+    }
+  ): void {
+    if (hint) {
+      const pipelineType = inferInitialPipelineType(
+        hint.extension,
+        hint.fileCategory,
+        null
+      )
+      void emitProgress(
+        {
+          documentId: fileId,
+          folderId: hint.folderId,
+          workspaceId: hint.workspaceId,
+          fileName: hint.fileName,
+          pipelineType,
+        },
+        'queued',
+        5,
+        `Upload complete — starting OCR for "${hint.fileName}"...`,
+        actingUserId
+      )
+    }
+
+    setImmediate(() => {
+      void this.analyzeDocument(fileId, actingUserId, actingUserName, {
+        force: true,
+      }).catch((err) => {
+        console.warn(
+          `[AiAnalysis] Background analysis failed for ${fileId}:`,
+          err instanceof Error ? err.message : err
+        )
+      })
+    })
+  },
+}

@@ -46,13 +46,14 @@ export const FileModel = {
     summary: string
     tags: string[]
     authorId: string
+    status?: string
   }): Promise<FileRow> {
     const res = await query<FileRow>(
       `INSERT INTO documents (
          id, workspace_id, folder_id, name, extension, file_category, size_bytes, mime_type,
          storage_bucket, storage_key, status, summary, tags, author_id
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'ready', $11, $12::jsonb, $13)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $14, $11, $12::jsonb, $13)
        RETURNING *`,
       [
         input.id,
@@ -68,6 +69,7 @@ export const FileModel = {
         input.summary,
         JSON.stringify(input.tags),
         input.authorId,
+        input.status || 'ready',
       ]
     )
     await query(
@@ -152,6 +154,7 @@ export const FileModel = {
            summary = COALESCE($3, summary),
            tags = COALESCE($4::jsonb, tags),
            folder_id = COALESCE($5, folder_id),
+           status = COALESCE($6, status),
            updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
@@ -161,6 +164,7 @@ export const FileModel = {
         input.summary ?? null,
         input.tags ? JSON.stringify(input.tags) : null,
         input.folderId ?? null,
+        input.status ?? null,
       ]
     )
     return res.rows[0] || null

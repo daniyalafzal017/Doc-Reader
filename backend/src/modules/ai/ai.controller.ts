@@ -1,7 +1,13 @@
 import type { Request, Response } from 'express'
-import { AiService } from './ai.service.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
-import type { ChatRequestInput } from './ai.types.js'
+import { AiAnalysisService } from './ai.analysis.service.js'
+import { AiService } from './ai.service.js'
+import type {
+  AnalyzeDocumentInput,
+  ChatRequestInput,
+  RagQueryInput,
+} from './ai.types.js'
+import { RagService } from './rag.service.js'
 
 export const AiController = {
   models: asyncHandler(async (_req: Request, res: Response) => {
@@ -19,5 +25,46 @@ export const AiController = {
       return
     }
     res.json(outcome.data)
+  }),
+
+  getDocumentAnalysis: asyncHandler(async (req: Request, res: Response) => {
+    const fileId = String(req.params.fileId || '')
+    const analysis = await AiAnalysisService.getDocumentAnalysis(
+      fileId,
+      req.user?.id
+    )
+    res.json(analysis)
+  }),
+
+  analyzeDocument: asyncHandler(async (req: Request, res: Response) => {
+    const fileId = String(req.params.fileId || '')
+    const body = (req.body || {}) as AnalyzeDocumentInput
+    const isAsync = String(req.query.async || '').toLowerCase() === 'true'
+
+    if (isAsync) {
+      AiAnalysisService.queueDocumentAnalysis(fileId, req.user?.id, req.user?.name)
+      res.status(202).json({
+        documentId: fileId,
+        status: 'processing',
+        message: 'AI analysis queued in background.',
+      })
+      return
+    }
+
+    const analysis = await AiAnalysisService.analyzeDocument(
+      fileId,
+      req.user?.id,
+      req.user?.name,
+      body
+    )
+    res.json(analysis)
+  }),
+
+  ragQuery: asyncHandler(async (req: Request, res: Response) => {
+    const result = await RagService.query(
+      req.body as RagQueryInput,
+      req.user?.id || 'usr-1'
+    )
+    res.json(result)
   }),
 }

@@ -16,6 +16,7 @@ import { classifyFileCategory, extractExtension } from '../../utils/fileTypes.js
 import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { FolderModel } from '../folders/folder.model.js'
 import { NotificationService } from '../notifications/notification.service.js'
+import { AiAnalysisService } from '../ai/ai.analysis.service.js'
 import { FileModel, toFileDto } from './file.model.js'
 import type {
   FileDto,
@@ -98,9 +99,8 @@ export const FileService = {
       mimeType,
       storageBucket: uploaded.bucket,
       storageKey: uploaded.key,
-      summary:
-        input.summary ||
-        `Uploaded ${fileName} (${fileCategory.toUpperCase()}) to Neon Object Storage`,
+      status: 'processing',
+      summary: input.summary?.trim() || '',
       tags,
       authorId: actingUserId || 'usr-1',
     })
@@ -122,6 +122,14 @@ export const FileService = {
       message: `${actingUserName || 'A collaborator'} uploaded "${fileName}" to ${folderName}.`,
       metadata: { fileName, fileCategory, extension },
     }).catch(() => {})
+
+    AiAnalysisService.queueDocumentAnalysis(fileId, actingUserId, actingUserName, {
+      workspaceId,
+      folderId,
+      fileName,
+      fileCategory,
+      extension,
+    })
 
     return toFileDto(row)
   },

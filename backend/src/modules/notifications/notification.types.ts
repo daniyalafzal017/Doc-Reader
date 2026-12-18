@@ -2,6 +2,7 @@ export type NotificationEventType =
   | 'file.uploaded'
   | 'file.updated'
   | 'file.deleted'
+  | 'file.analyzed'
   | 'folder.created'
   | 'folder.updated'
   | 'folder.deleted'

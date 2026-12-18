@@ -9,7 +9,9 @@ import {
 } from '@tanstack/react-query'
 import { useAuthStore } from '../../../store/useAuthStore'
 import { useUIStore } from '../../../store/useUIStore'
+import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
 import { queryKeys } from '../../../config/queryKeys'
+import type { OcrProgressEvent } from '../../ai/types'
 import { workspaceService } from '../../workspace/services/workspaceService'
 import { notificationService } from '../services/notificationService'
 import type {
@@ -217,7 +219,8 @@ export const useNotifications = (
         } else if (
           evt === 'file.uploaded' ||
           evt === 'file.updated' ||
-          evt === 'file.deleted'
+          evt === 'file.deleted' ||
+          evt === 'file.analyzed'
         ) {
           if (incoming.folderId) {
             void refreshActiveKey(queryKeys.folders.docsAll(incoming.folderId))
@@ -228,6 +231,9 @@ export const useNotifications = (
           }
           if (incoming.entityId) {
             void refreshActiveKey(queryKeys.documents.detail(incoming.entityId))
+            if (evt === 'file.analyzed') {
+              void refreshActiveKey(queryKeys.ai.analysis(incoming.entityId))
+            }
           }
           void refreshActiveKey(queryKeys.workspaces.all())
           void refreshActiveKey(queryKeys.storage.all())
@@ -275,6 +281,27 @@ export const useNotifications = (
     eventSource.onerror = () => {
       setIsStreamConnected(false)
     }
+
+    eventSource.addEventListener('ocr_progress', (event) => {
+      try {
+        const progressEvt = JSON.parse((event as MessageEvent).data) as OcrProgressEvent
+        useOcrProgressStore.getState().setProgress(progressEvt)
+
+        if (progressEvt.stage === 'completed' || progressEvt.stage === 'failed') {
+          void refreshActiveKey(queryKeys.documents.detail(progressEvt.documentId))
+          void refreshActiveKey(queryKeys.ai.analysis(progressEvt.documentId))
+          if (progressEvt.folderId) {
+            void refreshActiveKey(queryKeys.folders.docsAll(progressEvt.folderId))
+            void refreshActiveKey(queryKeys.folders.detail(progressEvt.folderId))
+          }
+          setTimeout(() => {
+            useOcrProgressStore.getState().clearProgress(progressEvt.documentId)
+          }, 4000)
+        }
+      } catch {
+        // ignore malformed OCR SSE frame
+      }
+    })
 
     return () => {
       setIsStreamConnected(false)

@@ -35,9 +35,12 @@ import {
   type FileViewerFile,
 } from '@packages/library'
 import { useAuthStore } from '../../../store/useAuthStore'
+import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
 import { useWorkspace } from '../../workspace/hooks/useWorkspace'
 import { useContentDetail } from '../hooks/useContentDetail'
 import { contentService } from '../services/contentService'
+import { DocumentAiInsightsPanel } from '../../ai/components/DocumentAiInsightsPanel'
+import { useDocumentAiAnalysis } from '../../ai/hooks/useDocumentAi'
 
 export const ContentDetailPage: FC = () => {
   const { workspaceId, folderId, fileId } = useParams<{
@@ -60,6 +63,10 @@ export const ContentDetailPage: FC = () => {
     deleteFile,
     isDeletingFile,
   } = useContentDetail(folderId, fileId)
+  const { data: aiAnalysis } = useDocumentAiAnalysis(fileId)
+  const liveProgress = useOcrProgressStore((s) =>
+    fileId ? s.progressByDocId[fileId] : undefined
+  )
 
   const [showFullscreenModal, setShowFullscreenModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
@@ -382,14 +389,14 @@ export const ContentDetailPage: FC = () => {
 
         {/* Right Details Column */}
         <div className="xl:col-span-4 space-y-4">
-          {/* Summary & Tags */}
+          {/* Summary & Tags (gated until live OCR completes) */}
           <div className="p-5 rounded-2xl border border-border bg-card space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
                 <FileText className="h-4 w-4 text-primary" />
                 Summary & Tags
               </h2>
-              {permissions.canEditFiles && (
+              {permissions.canEditFiles && file.status !== 'processing' && (
                 <button
                   type="button"
                   onClick={handleOpenEdit}
@@ -399,24 +406,71 @@ export const ContentDetailPage: FC = () => {
                 </button>
               )}
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              {file.summary || 'No description provided for this file.'}
-            </p>
-            {file.tags && file.tags.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {file.tags.map((t) => (
-                  <span
-                    key={t}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-foreground border border-border/60"
-                  >
-                    <Tag className="h-2.5 w-2.5 text-primary" />
-                    {t}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="text-[11px] text-muted-foreground">No tags assigned.</p>
-            )}
+            {(() => {
+              const isOcrRunning = Boolean(
+                (liveProgress &&
+                  liveProgress.stage !== 'completed' &&
+                  liveProgress.stage !== 'failed') ||
+                  file.status === 'processing' ||
+                  aiAnalysis?.status === 'processing' ||
+                  aiAnalysis?.status === 'pending'
+              )
+              if (isOcrRunning) {
+                const pct = liveProgress?.progress ?? 15
+                const msg =
+                  liveProgress?.message ||
+                  'Extracting text via OCR — summary will appear automatically once complete.'
+                return (
+                  <div className="p-3.5 rounded-xl border border-primary/25 bg-primary/5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs font-semibold text-foreground">
+                      <span className="flex items-center gap-2">
+                        <Spinner size="sm" />
+                        OCR Processing...
+                      </span>
+                      <span className="text-primary">{pct}%</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        className="h-full bg-primary transition-all duration-500 ease-out"
+                        style={{ width: `${Math.max(5, Math.min(100, pct))}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      {msg}
+                    </p>
+                  </div>
+                )
+              }
+
+              const resolvedSummary =
+                aiAnalysis?.status === 'completed' && aiAnalysis.summary
+                  ? aiAnalysis.summary
+                  : file.summary
+              return (
+                <>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {resolvedSummary || 'No summary generated for this file yet.'}
+                  </p>
+                  {file.tags && file.tags.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {file.tags.map((t) => (
+                        <span
+                          key={t}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-foreground border border-border/60"
+                        >
+                          <Tag className="h-2.5 w-2.5 text-primary" />
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      No tags assigned.
+                    </p>
+                  )}
+                </>
+              )
+            })()}
           </div>
 
           {/* Ownership & Permissions */}
@@ -552,6 +606,13 @@ export const ContentDetailPage: FC = () => {
           </div>
         </div>
       </div>
+
+      {/* AI Extraction & Insights (no AI chat on file detail page) */}
+      <DocumentAiInsightsPanel
+        fileId={file.id}
+        folderId={folderId}
+        canAnalyze={permissions.canEditFiles || permissions.canUploadFiles || permissions.canViewFiles}
+      />
 
       {/* Fullscreen Viewer Modal */}
       <FileViewerModal

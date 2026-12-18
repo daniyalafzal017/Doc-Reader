@@ -80,4 +80,8 @@ export const queryKeys = {
       ['notifications', 'list', normalizeParams(params)] as const,
     unreadCount: () => ['notifications', 'unread-count'] as const,
   },
+  ai: {
+    models: () => ['ai', 'models'] as const,
+    analysis: (fileId?: string) => ['ai', 'analysis', fileId || ''] as const,
+  },
 }
