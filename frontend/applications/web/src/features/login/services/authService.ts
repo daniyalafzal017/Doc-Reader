@@ -1,7 +1,7 @@
 import { apiClient, mockDb } from '../../../api/apiClient'
 import { API_ENDPOINTS } from '../../../api/endpoints'
 import { env } from '../../../config/env'
-import type { LoginCredentials, AuthResponse } from '../types'
+import type { LoginCredentials, RegisterCredentials, AuthResponse } from '../types'
 
 const DEFAULT_ADMIN_PERMISSIONS = [
   'MANAGE_LLM_KEYS',
@@ -112,6 +112,41 @@ export const authService = {
           },
           portal: 'user',
           message: `Authenticated as ${validUser.name}.`,
+        }
+      }
+    )
+  },
+
+  register: async (credentials: RegisterCredentials): Promise<AuthResponse> => {
+    return apiClient.post<AuthResponse, RegisterCredentials>(
+      API_ENDPOINTS.AUTH.REGISTER,
+      credentials,
+      (payload) => {
+        const name = payload.name?.trim() || 'New User'
+        const email = payload.email?.trim()
+        const password = payload.password || ''
+
+        if (!email) throw new Error('Please enter your email address.')
+        if (password.length < 8) {
+          throw new Error('Password must be at least 8 characters long.')
+        }
+
+        const existing = mockDb.getUserByEmail(email)
+        if (existing) {
+          throw new Error('An account with this email already exists. Please sign in.')
+        }
+
+        return {
+          token: 'user_jwt_' + Math.random().toString(36).substring(2),
+          user: {
+            id: `usr-${Date.now()}`,
+            name,
+            email,
+            role: 'user',
+            tenantId: 'workspace_default',
+          },
+          portal: 'user',
+          message: `Registered and authenticated as ${name}.`,
         }
       }
     )

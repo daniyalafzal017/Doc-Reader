@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ThemeButton, ThemeInput, ThemeAvatar, Switch } from '@packages/library'
-import { Mail, Lock, Sparkles, UserCheck, ShieldCheck } from 'lucide-react'
+import { Mail, Lock, Sparkles, UserCheck, ShieldCheck, User } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { env } from '../../../config/env'
 import { mockDb, MOCK_USERS } from '../../../data/mockDb'
@@ -17,13 +17,15 @@ export const LoginForm: React.FC<LoginFormProps> = ({
   onToggleAdmin,
   onSuccess,
 }) => {
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin')
+  const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(true)
   const [formError, setFormError] = useState<string | null>(null)
   const navigate = useNavigate()
 
-  const { login, isLoading } = useAuth()
+  const { login, register, isLoading } = useAuth()
 
   const demoAdminEmail = env.demoAdminEmail || 'admin@intellidocs.local'
   const adminMockUsers = MOCK_USERS.filter(
@@ -32,6 +34,9 @@ export const LoginForm: React.FC<LoginFormProps> = ({
 
   const handleToggleAdmin = (checked: boolean) => {
     setFormError(null)
+    if (checked) {
+      setAuthMode('signin')
+    }
     onToggleAdmin(checked)
 
     if (checked) {
@@ -49,6 +54,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
   }
 
   const handleSelectDemoUser = (userEmail: string, userPass: string) => {
+    setAuthMode('signin')
     setEmail(userEmail)
     setPassword(userPass)
     setFormError(null)
@@ -61,6 +67,32 @@ export const LoginForm: React.FC<LoginFormProps> = ({
     const trimmedEmail = email.trim()
     if (!trimmedEmail) {
       setFormError('Please enter your email address.')
+      return
+    }
+
+    if (!loginAsAdmin && authMode === 'signup') {
+      if (!name.trim()) {
+        setFormError('Please enter your full name.')
+        return
+      }
+      if (password.length < 8) {
+        setFormError('Password must be at least 8 characters.')
+        return
+      }
+      try {
+        const response = await register({
+          name: name.trim(),
+          email: trimmedEmail,
+          password,
+        })
+        if (onSuccess) onSuccess()
+        const userWorkspaces = mockDb.getWorkspacesByUserId(response.user.id)
+        const targetWs = userWorkspaces[0] || mockDb.getWorkspaces()[0]
+        const onlyMe = mockDb.getOnlyMeFolder(targetWs)
+        navigate(`/workspaces/${targetWs.id}/folders/${onlyMe.id}`, { replace: true })
+      } catch (err: unknown) {
+        setFormError(err instanceof Error ? err.message : 'Sign up failed.')
+      }
       return
     }
 
@@ -144,6 +176,54 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         </div>
       </div>
 
+      {/* Sign In / Sign Up Mode Switcher (User Mode) */}
+      {!loginAsAdmin && (
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('signin')
+              setFormError(null)
+            }}
+            className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
+              authMode === 'signin'
+                ? 'bg-card text-foreground shadow-sm border border-border/60'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('signup')
+              setFormError(null)
+            }}
+            className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
+              authMode === 'signup'
+                ? 'bg-card text-foreground shadow-sm border border-border/60'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Sign Up
+          </button>
+        </div>
+      )}
+
+      {/* Full Name Input (Sign Up Mode) */}
+      {!loginAsAdmin && authMode === 'signup' && (
+        <ThemeInput
+          label="Full Name"
+          type="text"
+          placeholder="Jane Doe"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          leftIcon={<User className="h-4 w-4" />}
+          autoComplete="name"
+          required
+        />
+      )}
+
       {/* Email Input */}
       <ThemeInput
         label={loginAsAdmin ? 'Admin Account Email' : 'Workspace Email'}
@@ -167,12 +247,16 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         label="Password"
         type="password"
         placeholder={
-          loginAsAdmin ? 'Enter password (or use demo admin)' : 'Enter your password'
+          loginAsAdmin
+            ? 'Enter password (or use demo admin)'
+            : authMode === 'signup'
+              ? 'Minimum 8 characters'
+              : 'Enter your password'
         }
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         leftIcon={<Lock className="h-4 w-4" />}
-        autoComplete="current-password"
+        autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
         required={!loginAsAdmin}
       />
 
@@ -201,11 +285,21 @@ export const LoginForm: React.FC<LoginFormProps> = ({
           size="lg"
           className="w-full font-semibold"
           isLoading={isLoading}
-          loadingText={loginAsAdmin ? 'Entering Admin Console...' : 'Authenticating...'}
+          loadingText={
+            loginAsAdmin
+              ? 'Entering Admin Console...'
+              : authMode === 'signup'
+                ? 'Creating Account...'
+                : 'Authenticating...'
+          }
           leftIcon={loginAsAdmin ? <ShieldCheck className="h-4 w-4" /> : undefined}
           rightIcon={!loginAsAdmin ? <Sparkles className="h-4 w-4" /> : undefined}
         >
-          {loginAsAdmin ? 'Login as Admin' : 'Sign In & Enter Workspace'}
+          {loginAsAdmin
+            ? 'Login as Admin'
+            : authMode === 'signup'
+              ? 'Create Account & Enter Workspace'
+              : 'Sign In & Enter Workspace'}
         </ThemeButton>
       </div>
 

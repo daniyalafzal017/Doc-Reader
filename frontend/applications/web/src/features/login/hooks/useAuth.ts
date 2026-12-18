@@ -1,9 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '../../../store/useAuthStore'
 import { authService } from '../services/authService'
-import type { LoginCredentials, AuthResponse } from '../types'
+import type { LoginCredentials, RegisterCredentials, AuthResponse } from '../types'
 
-export type { LoginCredentials, AuthResponse }
+export type { LoginCredentials, RegisterCredentials, AuthResponse }
 
 export const useAuth = () => {
   const queryClient = useQueryClient()
@@ -19,12 +19,26 @@ export const useAuth = () => {
     },
   })
 
+  const registerMutation = useMutation({
+    mutationFn: (credentials: RegisterCredentials): Promise<AuthResponse> => {
+      return authService.register(credentials)
+    },
+    onSuccess: (data) => {
+      setAuth(data.token, data.user, data.portal)
+      queryClient.setQueryData(['currentUser'], data.user)
+    },
+  })
+
   return {
     login: loginMutation.mutateAsync,
-    isLoading: loginMutation.isPending,
-    isSuccess: loginMutation.isSuccess,
-    error: loginMutation.error as Error | null,
-    reset: loginMutation.reset,
+    register: registerMutation.mutateAsync,
+    isLoading: loginMutation.isPending || registerMutation.isPending,
+    isSuccess: loginMutation.isSuccess || registerMutation.isSuccess,
+    error: (loginMutation.error || registerMutation.error) as Error | null,
+    reset: () => {
+      loginMutation.reset()
+      registerMutation.reset()
+    },
     logout,
   }
 }

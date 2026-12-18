@@ -1,0 +1,70 @@
+import type { Request, Response } from 'express'
+import { FileService } from './file.service.js'
+import { asyncHandler } from '../../utils/asyncHandler.js'
+import type { SearchFilesInput, UpdateFileInput } from './file.types.js'
+
+export const FileController = {
+  upload: asyncHandler(async (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      workspaceId?: string
+      folderId?: string
+      name?: string
+      extension?: string
+      mimeType?: string
+      content?: string
+      summary?: string
+      tags?: string[] | string
+    }
+
+    const result = await FileService.upload(
+      {
+        workspaceId: body.workspaceId,
+        folderId: body.folderId,
+        name: req.file?.originalname || body.name,
+        extension: body.extension,
+        mimeType: req.file?.mimetype || body.mimeType,
+        content: body.content,
+        summary: body.summary,
+        tags: body.tags,
+        fileBuffer: req.file?.buffer,
+      },
+      req.user?.id
+    )
+
+    res.status(201).json(result)
+  }),
+
+  search: asyncHandler(async (req: Request, res: Response) => {
+    const files = await FileService.search(req.query as SearchFilesInput)
+    res.json(files)
+  }),
+
+  getById: asyncHandler(async (req: Request, res: Response) => {
+    const fileId = String(req.params.fileId)
+    const file = await FileService.getById(fileId)
+    res.json(file)
+  }),
+
+  getDownloadUrl: asyncHandler(async (req: Request, res: Response) => {
+    const fileId = String(req.params.fileId)
+    const payload = await FileService.getDownloadUrl(fileId)
+    res.json(payload)
+  }),
+
+  update: asyncHandler(async (req: Request, res: Response) => {
+    const fileId = String(req.params.fileId)
+    const updated = await FileService.update(
+      fileId,
+      req.body as UpdateFileInput,
+      req.user?.id
+    )
+    res.json(updated)
+  }),
+
+  remove: asyncHandler(async (req: Request, res: Response) => {
+    const fileId = String(req.params.fileId)
+    const permanent = req.query.permanent === 'true'
+    const result = await FileService.delete(fileId, permanent, req.user?.id)
+    res.json(result)
+  }),
+}

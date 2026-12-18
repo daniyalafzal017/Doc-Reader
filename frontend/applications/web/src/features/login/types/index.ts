@@ -7,6 +7,12 @@ export interface LoginCredentials {
   loginAsAdmin: boolean
 }
 
+export interface RegisterCredentials {
+  name: string
+  email: string
+  password: string
+}
+
 export type AuthUserProfile = UserProfile
 
 export interface AuthResponse {

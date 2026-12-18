@@ -13,12 +13,32 @@ export interface ApiResponse<T = any> {
 }
 
 class ApiClient {
-  private baseUrl: string = env.apiUrl || "http://localhost:5173/api";
+  private baseUrl: string = (env.apiUrl || "http://localhost:8000").replace(/\/+$/, "");
+
+  private buildUrl(endpoint: string): string {
+    const cleanBase = this.baseUrl.endsWith("/api") && endpoint.startsWith("/api")
+      ? this.baseUrl.slice(0, -4)
+      : this.baseUrl;
+    return `${cleanBase}${endpoint}`;
+  }
 
   private getAuthHeaders(): HeadersInit {
-    const token =
+    let token =
       localStorage.getItem("auth_token") ||
       sessionStorage.getItem("auth_token");
+
+    if (!token) {
+      try {
+        const rawAuth = localStorage.getItem("intelli_auth");
+        if (rawAuth) {
+          const parsed = JSON.parse(rawAuth) as { token?: string | null };
+          if (parsed?.token) token = parsed.token;
+        }
+      } catch {
+        // ignore malformed storage
+      }
+    }
+
     return {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -38,7 +58,7 @@ class ApiClient {
     mockFallback?: () => T | Promise<T>,
   ): Promise<T> {
     try {
-      const response = await fetch(`${this.baseUrl}${endpoint}`, {
+      const response = await fetch(this.buildUrl(endpoint), {
         method: "GET",
         headers: this.getAuthHeaders(),
       });
@@ -63,7 +83,7 @@ class ApiClient {
     mockFallback?: (payload: B) => T | Promise<T>,
   ): Promise<T> {
     try {
-      const response = await fetch(`${this.baseUrl}${endpoint}`, {
+      const response = await fetch(this.buildUrl(endpoint), {
         method: "POST",
         headers: this.getAuthHeaders(),
         body: JSON.stringify(body),
@@ -89,7 +109,7 @@ class ApiClient {
     mockFallback?: (payload: B) => T | Promise<T>,
   ): Promise<T> {
     try {
-      const response = await fetch(`${this.baseUrl}${endpoint}`, {
+      const response = await fetch(this.buildUrl(endpoint), {
         method: "PUT",
         headers: this.getAuthHeaders(),
         body: JSON.stringify(body),
@@ -114,7 +134,7 @@ class ApiClient {
     mockFallback?: () => T | Promise<T>,
   ): Promise<T> {
     try {
-      const response = await fetch(`${this.baseUrl}${endpoint}`, {
+      const response = await fetch(this.buildUrl(endpoint), {
         method: "DELETE",
         headers: this.getAuthHeaders(),
       });

@@ -113,3 +113,26 @@ Inside `applications/web/src/features/`:
 - **Unified Application (User & Admin)**: Port `5173` -> `pnpm run dev`
 - **Production Build**: `pnpm run build`
 
+---
+
+## 🧱 Backend Architecture (Node.js Modular Monolith + Neon)
+
+The backend lives in `backend/` and follows a **Modular Monolith** architecture using **Node.js + TypeScript + Express** wired to **Neon**:
+
+```text
+backend/src/
+├── config/                 # database.ts, environment.ts, redis.ts, storage.ts, auth.ts, ai.ts
+├── modules/                # Separated per-domain modules: *.{model,controller,service,routes,validation,types}.ts
+│   └── auth, users, workspaces, folders, files, storage, ai, meetings, trash, settings, admin, health
+├── middlewares/            # auth.middleware.ts, error.middleware.ts, validate.middleware.ts, upload.middleware.ts
+├── utils/                  # asyncHandler.ts, fileTypes.ts, formatBytes.ts, response.ts
+├── shared/                 # constants/roles.ts, types/common.types.ts, db/{schema.sql,migrate.ts,seed.ts}
+├── app.ts                  # Express app, compression & /api/* module mounts
+└── server.ts               # HTTP server & graceful shutdown
+```
+
+- **Database Rule**: Use `pool` (`DATABASE_URL` pooled) for request handlers and `createDirectPool()` (`DATABASE_URL_UNPOOLED` direct) for schema migrations.
+- **Cache Rule**: Use `cache` from `config/redis.ts` (uses Redis when `REDIS_URL` is configured and falls back cleanly to an in-memory TTL cache).
+- **Storage Rule**: Always configure `S3Client` with `forcePathStyle: true` for Neon Object Storage (`uploads` bucket).
+- **Root Commands**: `npm run db:migrate`, `npm run db:seed`, `npm run dev:backend`, `npm run dev:frontend`, `npm run build`.
+

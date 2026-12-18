@@ -1,0 +1,88 @@
+import type { Request, Response } from 'express'
+import { WorkspaceService } from './workspace.service.js'
+import { asyncHandler } from '../../utils/asyncHandler.js'
+import type {
+  AddWorkspaceMemberInput,
+  CreateWorkspaceInput,
+  UpdateWorkspaceInput,
+} from './workspace.types.js'
+
+export const WorkspaceController = {
+  list: asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.id
+    const list = await WorkspaceService.listWorkspaces(userId)
+    res.json(list)
+  }),
+
+  getById: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const ws = await WorkspaceService.getWorkspaceById(workspaceId, req.user?.id)
+    res.json(ws)
+  }),
+
+  create: asyncHandler(async (req: Request, res: Response) => {
+    const ownerId = req.user?.id || 'usr-1'
+    const created = await WorkspaceService.createWorkspace(
+      req.body as CreateWorkspaceInput,
+      ownerId
+    )
+    res.status(201).json(created)
+  }),
+
+  update: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const updated = await WorkspaceService.updateWorkspace(
+      workspaceId,
+      req.body as UpdateWorkspaceInput
+    )
+    res.json(updated)
+  }),
+
+  remove: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const result = await WorkspaceService.deleteWorkspace(workspaceId, req.user?.id)
+    res.json(result)
+  }),
+
+  listMembers: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const members = await WorkspaceService.listMembers(workspaceId)
+    res.json(members)
+  }),
+
+  addMember: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const members = await WorkspaceService.addMember(
+      workspaceId,
+      req.body as AddWorkspaceMemberInput
+    )
+    res.status(201).json(members)
+  }),
+
+  updateMemberRole: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const userId = String(req.params.userId)
+    const { workspaceRole } = req.body as { workspaceRole: string }
+    const members = await WorkspaceService.updateMemberRole(
+      workspaceId,
+      userId,
+      workspaceRole
+    )
+    res.json(members)
+  }),
+
+  removeMember: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const userId = String(req.params.userId)
+    const result = await WorkspaceService.removeMember(workspaceId, userId)
+    res.json(result)
+  }),
+
+  leave: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId)
+    const userId =
+      req.user?.id || (req.body as { userId?: string })?.userId || 'usr-1'
+    const result = await WorkspaceService.leaveWorkspace(workspaceId, userId)
+    res.json(result)
+  }),
+}

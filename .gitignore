@@ -1,0 +1,17 @@
+# Environment files (contain secrets)
+.env
+.env.local
+.env.*.local
+
+# Neon local branch pointer
+.neon
+
+# Dependencies & Build outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local temp uploads & OS files
+uploads/
+.DS_Store
+Thumbs.db
