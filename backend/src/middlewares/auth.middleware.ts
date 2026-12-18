@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto'
 import type { Request, Response, NextFunction } from 'express'
 import { verifyNeonJwt, neonAuthGetSession } from '../config/auth.js'
+import { cache } from '../config/redis.js'
 import { query } from '../config/database.js'
 
 export interface RequestUser {
@@ -18,6 +20,10 @@ declare global {
   }
 }
 
+function hashSessionKey(raw: string): string {
+  return createHash('sha256').update(raw).digest('hex')
+}
+
 export async function attachUser(
   req: Request,
   _res: Response,
@@ -30,6 +36,14 @@ export async function attachUser(
       : undefined
 
     if (bearerToken) {
+      const cacheKey = `session:jwt:${hashSessionKey(bearerToken)}`
+      const cachedUser = await cache.get<RequestUser>(cacheKey)
+      if (cachedUser) {
+        req.user = cachedUser
+        next()
+        return
+      }
+
       try {
         const claims = await verifyNeonJwt(bearerToken)
         if (claims.sub || claims.email) {
@@ -46,13 +60,15 @@ export async function attachUser(
             [claims.sub || '', claims.email || '']
           )
           const profile = profileRes.rows[0]
-          req.user = {
+          const resolved: RequestUser = {
             id: profile?.id || claims.sub || 'usr-1',
             email: profile?.email || claims.email || '',
             name: profile?.name || claims.name || 'User',
             role: profile?.role || claims.role || 'user',
             neonAuthUserId: claims.sub,
           }
+          await cache.set(cacheKey, resolved, 30)
+          req.user = resolved
           next()
           return
         }
@@ -62,7 +78,16 @@ export async function attachUser(
     }
 
     const cookie = req.headers.cookie
-    if (cookie || bearerToken) {
+    const sessionMaterial = bearerToken || cookie
+    if (sessionMaterial) {
+      const sessionCacheKey = `session:${hashSessionKey(sessionMaterial)}`
+      const cachedSessionUser = await cache.get<RequestUser>(sessionCacheKey)
+      if (cachedSessionUser) {
+        req.user = cachedSessionUser
+        next()
+        return
+      }
+
       try {
         const sessionRes = await neonAuthGetSession({
           cookie,
@@ -83,13 +108,15 @@ export async function attachUser(
             [authUser.id, authUser.email]
           )
           const profile = profileRes.rows[0]
-          req.user = {
+          const resolved: RequestUser = {
             id: profile?.id || authUser.id,
             email: profile?.email || authUser.email,
             name: profile?.name || authUser.name || authUser.email,
             role: profile?.role || 'user',
             neonAuthUserId: authUser.id,
           }
+          await cache.set(sessionCacheKey, resolved, 30)
+          req.user = resolved
         }
       } catch {
         // Ignore invalid/expired session

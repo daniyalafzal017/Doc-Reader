@@ -1,9 +1,37 @@
 import { query } from '../../config/database.js'
+import type { PaginationParams } from '../../shared/types/common.types.js'
 import { formatBytes } from '../../utils/formatBytes.js'
 import type { TrashItemDto } from './trash.types.js'
 
 export const TrashModel = {
-  async findByWorkspace(workspaceId: string): Promise<TrashItemDto[]> {
+  async findByWorkspace(
+    workspaceId: string,
+    params: PaginationParams = { page: 1, limit: 20, offset: 0 }
+  ): Promise<{ items: TrashItemDto[]; total: number }> {
+    const values: unknown[] = [workspaceId]
+    const conditions: string[] = ['d.workspace_id = $1', 'd.deleted_at IS NOT NULL']
+
+    if (params.search) {
+      values.push(`%${params.search}%`)
+      const s = `$${values.length}`
+      conditions.push(`(d.name ILIKE ${s} OR COALESCE(f.name, '') ILIKE ${s})`)
+    }
+
+    const whereClause = `WHERE ${conditions.join(' AND ')}`
+    const countRes = await query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total
+       FROM documents d
+       LEFT JOIN folders f ON f.id = d.folder_id
+       ${whereClause}`,
+      values
+    )
+    const total = Number(countRes.rows[0]?.total || 0)
+    if (total === 0) {
+      return { items: [], total: 0 }
+    }
+
+    const limitIdx = values.length + 1
+    const offsetIdx = values.length + 2
     const res = await query<{
       id: string
       name: string
@@ -16,18 +44,22 @@ export const TrashModel = {
               d.deleted_at, d.size_bytes, UPPER(d.extension) AS type
        FROM documents d
        LEFT JOIN folders f ON f.id = d.folder_id
-       WHERE d.workspace_id = $1 AND d.deleted_at IS NOT NULL
-       ORDER BY d.deleted_at DESC`,
-      [workspaceId]
+       ${whereClause}
+       ORDER BY d.deleted_at DESC
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...values, params.limit, params.offset]
     )
-    return res.rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      originalLocation: r.original_location,
-      deletedAt: r.deleted_at,
-      size: formatBytes(Number(r.size_bytes || 0)),
-      type: r.type,
-    }))
+    return {
+      items: res.rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        originalLocation: r.original_location,
+        deletedAt: r.deleted_at,
+        size: formatBytes(Number(r.size_bytes || 0)),
+        type: r.type,
+      })),
+      total,
+    }
   },
 
   async restore(itemId: string): Promise<void> {

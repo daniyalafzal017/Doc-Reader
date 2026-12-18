@@ -1,4 +1,5 @@
 import type { AuthPortal, UserProfile } from '../../../store/useAuthStore'
+import type { Workspace } from '../../../types/models'
 
 export interface LoginCredentials {
   email: string
@@ -16,8 +17,9 @@ export interface RegisterCredentials {
 export type AuthUserProfile = UserProfile
 
 export interface AuthResponse {
-  token: string
+  token: string | null
   user: AuthUserProfile
   portal: AuthPortal
   message?: string
+  defaultWorkspace?: Workspace
 }

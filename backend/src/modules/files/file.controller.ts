@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express'
 import { FileService } from './file.service.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
+import { parsePagination } from '../../utils/pagination.js'
 import type { SearchFilesInput, UpdateFileInput } from './file.types.js'
 
 export const FileController = {
@@ -35,7 +36,15 @@ export const FileController = {
   }),
 
   search: asyncHandler(async (req: Request, res: Response) => {
-    const files = await FileService.search(req.query as SearchFilesInput)
+    const queryInput = req.query as SearchFilesInput
+    const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
+    const files = await FileService.search({
+      ...queryInput,
+      page: pagination.page,
+      limit: pagination.limit,
+      offset: pagination.offset,
+      search: pagination.search,
+    })
     res.json(files)
   }),
 

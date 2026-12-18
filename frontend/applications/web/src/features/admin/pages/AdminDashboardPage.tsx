@@ -1,7 +1,11 @@
 import { useState, type FC } from 'react'
-import { ThemeButton } from '@packages/library'
+import { useNavigate } from 'react-router-dom'
+import { ThemeButton, Spinner } from '@packages/library'
 import { AdminAppLayout } from '../../../components/layout/AdminAppLayout'
 import type { AdminNavKey } from '../../../components/layout/AdminSidebar'
+import { useAdmin } from '../hooks/useAdmin'
+import { PaginationControls } from '../../../components/common/PaginationControls'
+import { formatBytes } from '../../../types/models'
 import {
   BarChart3,
   Layers,
@@ -13,70 +17,28 @@ import {
   Lock,
 } from 'lucide-react'
 
-interface TenantRecord {
-  id: string
-  name: string
-  plan: 'Enterprise' | 'Pro' | 'Starter'
-  usersCount: number
-  docsCount: number
-  storageUsed: string
-  status: 'Active' | 'Warning' | 'Provisioning'
-}
-
-const INITIAL_TENANTS: TenantRecord[] = [
-  {
-    id: 't_1',
-    name: 'Acme Global Corp',
-    plan: 'Enterprise',
-    usersCount: 340,
-    docsCount: 1420,
-    storageUsed: '48.2 GB',
-    status: 'Active',
-  },
-  {
-    id: 't_2',
-    name: 'Starlight Bio-Tech',
-    plan: 'Enterprise',
-    usersCount: 180,
-    docsCount: 890,
-    storageUsed: '24.6 GB',
-    status: 'Active',
-  },
-  {
-    id: 't_3',
-    name: 'Nexus FinTech Labs',
-    plan: 'Pro',
-    usersCount: 95,
-    docsCount: 420,
-    storageUsed: '12.8 GB',
-    status: 'Active',
-  },
-  {
-    id: 't_4',
-    name: 'Apex AI Research Group',
-    plan: 'Enterprise',
-    usersCount: 220,
-    docsCount: 1850,
-    storageUsed: '62.4 GB',
-    status: 'Active',
-  },
-]
-
 export const AdminDashboardPage: FC = () => {
+  const navigate = useNavigate()
   const [currentTab, setCurrentTab] = useState<AdminNavKey>('overview')
-
-  const [providerState, setProviderState] = useState({
-    groq: true,
-    gemini: true,
-    openRouter: false,
-  })
+  const [workspacePage, setWorkspacePage] = useState(1)
+  const {
+    overview,
+    workspaces,
+    workspacesPagination,
+    isWorkspacesFetching,
+    aiModels,
+    servicesHealth,
+    isLoading,
+    isCheckingHealth,
+    runHealthCheck,
+  } = useAdmin({ page: workspacePage, limit: 10 })
 
   const getPageTitle = () => {
     switch (currentTab) {
       case 'overview':
         return 'Cluster Overview'
       case 'tenants':
-        return 'Tenants & Storage Quotas'
+        return 'Workspaces & Storage Quotas'
       case 'gateway':
         return 'LLM Multi-Provider Gateway'
       case 'keys':
@@ -94,7 +56,7 @@ export const AdminDashboardPage: FC = () => {
       onSelectTab={setCurrentTab}
       pageTitle={getPageTitle()}
       breadcrumbs={['Admin Console', getPageTitle()]}
-      onRunHealthCheck={() => alert('Diagnostics complete: 4/4 nodes operating at peak SLA.')}
+      onRunHealthCheck={() => void runHealthCheck()}
     >
       <div className="space-y-8">
         {/* Welcome Section */}
@@ -108,7 +70,7 @@ export const AdminDashboardPage: FC = () => {
               Control Center & LLM Orchestration
             </h1>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Live monitoring for enterprise tenants, token billing telemetry, and AI provider endpoints.
+              Live telemetry from Neon Lakebase Postgres, Neon Auth, Object Storage, and AI Gateway.
             </p>
           </div>
 
@@ -116,8 +78,10 @@ export const AdminDashboardPage: FC = () => {
             <ThemeButton
               variant="primary"
               size="sm"
+              isLoading={isCheckingHealth}
+              loadingText="Checking..."
               leftIcon={<Server className="h-4 w-4" />}
-              onClick={() => alert('Diagnostic check executed across all clusters.')}
+              onClick={() => void runHealthCheck()}
             >
               Run Diagnostics
             </ThemeButton>
@@ -127,228 +91,253 @@ export const AdminDashboardPage: FC = () => {
               leftIcon={<Lock className="h-4 w-4" />}
               onClick={() => setCurrentTab('keys')}
             >
-              Manage Keys
+              AI Providers
             </ThemeButton>
           </div>
         </div>
 
-        {/* Minimal Metrics Row */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-              <span>Managed Tenants</span>
-              <Layers className="h-4 w-4" />
-            </div>
-            <div className="mt-2 text-2xl font-black tracking-tight text-foreground">48</div>
-            <div className="mt-1 text-xs text-muted-foreground">100% active SLA</div>
+        {isLoading && !overview ? (
+          <div className="flex items-center justify-center py-16">
+            <Spinner size="lg" />
           </div>
+        ) : (
+          <>
+            {/* Live Metrics Row */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-4 rounded-xl border border-border bg-card">
+                <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                  <span>Workspaces</span>
+                  <Layers className="h-4 w-4" />
+                </div>
+                <div className="mt-2 text-2xl font-black tracking-tight text-foreground">
+                  {overview?.tenantsCount ?? workspaces.length}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {overview?.foldersCount ?? 0} total folders
+                </div>
+              </div>
 
-          <div className="p-4 rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-              <span>Provisioned Users</span>
-              <Users className="h-4 w-4" />
+              <div className="p-4 rounded-xl border border-border bg-card">
+                <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                  <span>Registered Users</span>
+                  <Users className="h-4 w-4" />
+                </div>
+                <div className="mt-2 text-2xl font-black tracking-tight text-foreground">
+                  {overview?.usersCount ?? 0}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  Synced with Neon Auth
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-border bg-card">
+                <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                  <span>Stored Files</span>
+                  <BarChart3 className="h-4 w-4" />
+                </div>
+                <div className="mt-2 text-2xl font-black tracking-tight text-foreground">
+                  {overview?.documentsCount ?? 0}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {formatBytes(overview?.storageBytes ?? 0)} in Object Storage
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-border bg-card">
+                <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                  <span>AI Calls Logged</span>
+                  <Activity className="h-4 w-4" />
+                </div>
+                <div className="mt-2 text-2xl font-black tracking-tight text-foreground">
+                  {overview?.aiCallsCount ?? 0}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {overview?.aiTokensCount ?? 0} tokens total
+                </div>
+              </div>
             </div>
-            <div className="mt-2 text-2xl font-black tracking-tight text-foreground">1,280</div>
-            <div className="mt-1 text-xs text-muted-foreground">Across all enterprises</div>
-          </div>
 
-          <div className="p-4 rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-              <span>Tokens Monthly</span>
-              <BarChart3 className="h-4 w-4" />
-            </div>
-            <div className="mt-2 text-2xl font-black tracking-tight text-foreground">4.82 M</div>
-            <div className="mt-1 text-xs text-muted-foreground">Within billing budget</div>
-          </div>
-
-          <div className="p-4 rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-              <span>Avg Inference Latency</span>
-              <Activity className="h-4 w-4" />
-            </div>
-            <div className="mt-2 text-2xl font-black tracking-tight text-foreground">42 ms</div>
-            <div className="mt-1 text-xs text-muted-foreground">Groq Turbo speed</div>
-          </div>
-        </div>
-
-        {/* LLM Gateway Providers Row */}
-        <div className="rounded-xl border border-border bg-card p-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
-            <div>
-              <h2 className="text-base font-bold text-foreground">
-                Multi-Provider LLM Gateway
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Inference endpoints available to user workspaces for semantic document Q&A
-              </p>
-            </div>
-            <span className="text-xs text-primary font-semibold flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
-              Automated Failover Route
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Groq LLaMA */}
-            <div className="p-4 rounded-lg border border-primary/30 bg-primary/5 flex flex-col justify-between">
-              <div>
+            {/* Live Neon Service Diagnostics */}
+            {servicesHealth && (
+              <div className="rounded-xl border border-border bg-card p-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-foreground">Groq (LLaMA 3.3 70B)</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-primary text-primary-foreground">
-                    PRIMARY
+                  <h2 className="text-sm font-bold text-foreground">
+                    Live Neon Backend Services
+                  </h2>
+                  <span className="text-xs font-semibold text-primary">
+                    Overall: {servicesHealth.status.toUpperCase()}
                   </span>
                 </div>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Sub-50ms inference for real-time document search and vector answering.
-                </p>
-                <div className="mt-3 text-xs font-medium text-foreground">
-                  Latency: <span className="text-primary font-bold">28ms</span> • Free Tier
-                </div>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-border/40 flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Enabled</span>
-                <input
-                  type="checkbox"
-                  checked={providerState.groq}
-                  onChange={(e) =>
-                    setProviderState((prev) => ({ ...prev, groq: e.target.checked }))
-                  }
-                  className="h-4 w-4 rounded border-border accent-primary focus:ring-primary cursor-pointer"
-                />
-              </div>
-            </div>
-
-            {/* Google Gemini */}
-            <div className="p-4 rounded-lg border border-border/60 bg-background/40 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-foreground">Google Gemini 2.0 Flash</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-secondary text-secondary-foreground border border-border/60">
-                    FALLBACK
-                  </span>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Massive 1M token context window for full-book document ingestion.
-                </p>
-                <div className="mt-3 text-xs font-medium text-foreground">
-                  Latency: <span className="text-primary font-bold">64ms</span> • Free Tier
-                </div>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-border/40 flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Enabled</span>
-                <input
-                  type="checkbox"
-                  checked={providerState.gemini}
-                  onChange={(e) =>
-                    setProviderState((prev) => ({ ...prev, gemini: e.target.checked }))
-                  }
-                  className="h-4 w-4 rounded border-border accent-primary focus:ring-primary cursor-pointer"
-                />
-              </div>
-            </div>
-
-            {/* OpenRouter */}
-            <div className="p-4 rounded-lg border border-border/60 bg-background/40 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-foreground">OpenRouter Hub</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-muted text-muted-foreground">
-                    STANDBY
-                  </span>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Aggregated access to DeepSeek, Mistral, and Claude model endpoints.
-                </p>
-                <div className="mt-3 text-xs font-medium text-foreground">
-                  Latency: <span className="text-muted-foreground font-bold">110ms</span> • Standby
-                </div>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-border/40 flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Enabled</span>
-                <input
-                  type="checkbox"
-                  checked={providerState.openRouter}
-                  onChange={(e) =>
-                    setProviderState((prev) => ({ ...prev, openRouter: e.target.checked }))
-                  }
-                  className="h-4 w-4 rounded border-border accent-primary focus:ring-primary cursor-pointer"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Tenant Governance Table */}
-        <div className="rounded-xl border border-border bg-card overflow-hidden">
-          <div className="p-5 border-b border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-foreground">Enterprise Tenants & Storage Quotas</h2>
-              <p className="text-xs text-muted-foreground">
-                Multi-tenant organizations actively running on this platform
-              </p>
-            </div>
-            <ThemeButton
-              variant="outline"
-              size="sm"
-              onClick={() => alert('New Tenant onboarding modal opened.')}
-            >
-              Add Tenant
-            </ThemeButton>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted/30 text-muted-foreground font-semibold uppercase tracking-wider border-b border-border/40">
-                <tr>
-                  <th className="px-5 py-3">Organization</th>
-                  <th className="px-5 py-3">Plan</th>
-                  <th className="px-5 py-3">Seats</th>
-                  <th className="px-5 py-3">Indexed Docs</th>
-                  <th className="px-5 py-3">Storage</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/40 text-foreground">
-                {INITIAL_TENANTS.map((tenant) => (
-                  <tr key={tenant.id} className="hover:bg-muted/20 transition-colors">
-                    <td className="px-5 py-3.5 font-bold text-foreground flex items-center gap-2">
-                      <div className="h-6 w-6 rounded-md bg-primary/10 text-primary flex items-center justify-center font-black">
-                        {tenant.name.charAt(0)}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                  {Object.entries(servicesHealth.services).map(([name, info]) => (
+                    <div
+                      key={name}
+                      className="p-3 rounded-lg border border-border/60 bg-background/40 space-y-1"
+                    >
+                      <div className="flex items-center justify-between font-bold text-foreground">
+                        <span className="capitalize">{name}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/15 text-primary uppercase">
+                          {info.status}
+                        </span>
                       </div>
-                      <span>{tenant.name}</span>
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/15 text-primary border border-primary/20">
-                        {tenant.plan}
+                      <div className="text-[11px] text-muted-foreground">
+                        Latency: {info.latencyMs}ms
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* LLM Gateway Providers Row */}
+            <div className="rounded-xl border border-border bg-card p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+                <div>
+                  <h2 className="text-base font-bold text-foreground">
+                    Multi-Provider LLM Gateway
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Live status from Neon AI Gateway and free-tier provider env configuration
+                  </p>
+                </div>
+                <span className="text-xs text-primary font-semibold flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+                  Default: {aiModels?.defaultProvider || 'neon'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-4 rounded-lg border border-primary/30 bg-primary/5 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-foreground">Neon AI Gateway</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-primary text-primary-foreground">
+                        {aiModels?.neonGateway.totalModels ?? 0} MODELS
                       </span>
-                    </td>
-                    <td className="px-5 py-3.5 font-medium">{tenant.usersCount} users</td>
-                    <td className="px-5 py-3.5 font-medium">{tenant.docsCount} documents</td>
-                    <td className="px-5 py-3.5 font-medium">{tenant.storageUsed}</td>
-                    <td className="px-5 py-3.5">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/20">
-                        <CheckCircle2 className="h-3 w-3" />
-                        {tenant.status}
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Enabled models: {aiModels?.neonGateway.enabledCount ?? 0}
+                      {aiModels?.neonGateway.unavailableReason
+                        ? ` (${aiModels.neonGateway.unavailableReason})`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-lg border border-border/60 bg-background/40 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-foreground">Groq Free Tier</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-secondary text-secondary-foreground border border-border/60">
+                        {aiModels?.freeProviders.groq.configured ? 'CONFIGURED' : 'NOT SET'}
                       </span>
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <button
-                        onClick={() => alert(`Configuring quota for ${tenant.name}`)}
-                        className="text-primary hover:underline font-semibold"
-                      >
-                        Manage
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Model: {aiModels?.freeProviders.groq.defaultModel || 'llama-3.3-70b-versatile'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-lg border border-border/60 bg-background/40 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-foreground">
+                        Gemini & OpenRouter
+                      </span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-muted text-muted-foreground">
+                        {aiModels?.freeProviders.gemini.configured ||
+                        aiModels?.freeProviders.openrouter.configured
+                          ? 'CONFIGURED'
+                          : 'STANDBY'}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Add GROQ_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY in .env.local.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Live Workspaces Table */}
+            <div className="rounded-xl border border-border bg-card overflow-hidden">
+              <div className="p-5 border-b border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-foreground">
+                    Live Workspaces & Storage Quotas
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Real workspaces stored in Neon Lakebase Postgres
+                  </p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/30 text-muted-foreground font-semibold uppercase tracking-wider border-b border-border/40">
+                    <tr>
+                      <th className="px-5 py-3">Workspace</th>
+                      <th className="px-5 py-3">Plan</th>
+                      <th className="px-5 py-3">Members</th>
+                      <th className="px-5 py-3">Folders</th>
+                      <th className="px-5 py-3">Storage Used</th>
+                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40 text-foreground">
+                    {workspaces.map((ws) => (
+                      <tr key={ws.id} className="hover:bg-muted/20 transition-colors">
+                        <td className="px-5 py-3.5 font-bold text-foreground flex items-center gap-2">
+                          <div className="h-6 w-6 rounded-md bg-primary/10 text-primary flex items-center justify-center font-black">
+                            {ws.name.charAt(0)}
+                          </div>
+                          <span>{ws.name}</span>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/15 text-primary border border-primary/20">
+                            {ws.plan}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 font-medium">
+                          {ws.membersCount} members
+                        </td>
+                        <td className="px-5 py-3.5 font-medium">
+                          {ws.foldersCount} folders
+                        </td>
+                        <td className="px-5 py-3.5 font-medium">
+                          {formatBytes(ws.storageUsedBytes)}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/20">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Active
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 text-right">
+                          <button
+                            onClick={() => navigate(`/manage-workspaces/${ws.id}`)}
+                            className="text-primary hover:underline font-semibold"
+                          >
+                            Inspect
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="px-5 pb-4">
+                <PaginationControls
+                  pagination={workspacesPagination}
+                  onPageChange={setWorkspacePage}
+                  itemLabel="workspaces"
+                  isFetching={isWorkspacesFetching}
+                />
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </AdminAppLayout>
   )

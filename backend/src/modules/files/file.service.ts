@@ -7,7 +7,9 @@ import {
 } from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
 import { hasFolderPermission } from '../../shared/constants/roles.js'
+import type { PaginatedResponse } from '../../shared/types/common.types.js'
 import { classifyFileCategory, extractExtension } from '../../utils/fileTypes.js'
+import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { FolderModel } from '../folders/folder.model.js'
 import { FileModel, toFileDto } from './file.model.js'
 import type {
@@ -118,9 +120,16 @@ export const FileService = {
     }
   },
 
-  async search(params: SearchFilesInput): Promise<FileDto[]> {
-    const rows = await FileModel.search(params)
-    return rows.map((r) => toFileDto(r))
+  async search(params: SearchFilesInput): Promise<PaginatedResponse<FileDto>> {
+    const page = params.page ?? 1
+    const limit = params.limit ?? 20
+    const { items, total } = await FileModel.search({ ...params, page, limit })
+    return buildPaginatedResponse(
+      items.map((r) => toFileDto(r)),
+      total,
+      page,
+      limit
+    )
   },
 
   async update(

@@ -1,14 +1,9 @@
 import { useState, type FC } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
-  ArrowLeft,
-  Briefcase,
   Layers,
   Sparkles,
   ShieldCheck,
-  Crown,
-  Shield,
-  User,
   Folder,
   Lock,
   ArrowRight,
@@ -17,28 +12,34 @@ import {
   Users,
   AlertTriangle,
   HardDrive,
-  Calendar,
-  Clock,
-  ExternalLink,
   CheckCircle2,
   FileText,
 } from "lucide-react";
 import {
   ThemeButton,
   ThemeAvatar,
-  ThemeAvatarGroup,
   RoleBadge,
   DeleteConfirmationDialog,
   LeaveConfirmationDialog,
+  Spinner,
 } from "@packages/library";
 import { useManageWorkspaceDetail } from "../hooks/useManageWorkspaces";
+import {
+  useWorkspaceFolders,
+  useWorkspaceMembers,
+} from "../../workspace/hooks/useWorkspace";
+import { PaginationControls } from "../../../components/common/PaginationControls";
 import { useAuthStore } from "../../../store/useAuthStore";
-import type { WorkspaceRole, FolderMemberRole } from "../types";
+import { formatBytes } from "../../../types/models";
+import type { FolderMemberRole } from "../types";
 
 export const ManageWorkspaceDetailPage: FC = () => {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const navigate = useNavigate();
   const { user } = useAuthStore();
+
+  const [foldersPage, setFoldersPage] = useState(1);
+  const [membersPage, setMembersPage] = useState(1);
 
   const {
     workspace,
@@ -48,8 +49,21 @@ export const ManageWorkspaceDetailPage: FC = () => {
     isDeleting,
     leaveWorkspace,
     isLeaving,
-    refetch,
   } = useManageWorkspaceDetail(workspaceId);
+
+  const {
+    folders,
+    pagination: foldersPagination,
+    isLoading: isFoldersLoading,
+    isFetching: isFoldersFetching,
+  } = useWorkspaceFolders(workspaceId, { page: foldersPage, limit: 6 });
+
+  const {
+    members,
+    pagination: membersPagination,
+    isLoading: isMembersLoading,
+    isFetching: isMembersFetching,
+  } = useWorkspaceMembers(workspaceId, { page: membersPage, limit: 10 });
 
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showLeaveDialog, setShowLeaveDialog] = useState(false);
@@ -138,7 +152,7 @@ export const ManageWorkspaceDetailPage: FC = () => {
         <div
           className={`p-4 rounded-xl border flex items-center justify-between text-xs font-medium animate-in fade-in-0 ${
             statusMessage.type === "success"
-              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+              ? "bg-primary/10 text-primary border-primary/30"
               : "bg-destructive/10 text-destructive border-destructive/30"
           }`}
         >
@@ -169,7 +183,7 @@ export const ManageWorkspaceDetailPage: FC = () => {
                 <h1 className="text-2xl font-extrabold text-foreground">
                   {workspace.name}
                 </h1>
-                <RoleBadge role={workspace.currentUserRole} size="md" />
+                <RoleBadge role={workspace.currentUserRole || 'member'} size="md" />
               </div>
               <p className="text-xs text-muted-foreground mt-1 max-w-2xl leading-relaxed">
                 {workspace.description}
@@ -194,7 +208,6 @@ export const ManageWorkspaceDetailPage: FC = () => {
             </div>
           </div>
 
-          {/* Action buttons */}
           <div className="flex items-center gap-2 shrink-0 self-end sm:self-start">
             <ThemeButton
               variant="outline"
@@ -226,7 +239,7 @@ export const ManageWorkspaceDetailPage: FC = () => {
             </span>
             <div className="text-lg font-black text-foreground mt-0.5 flex items-center gap-1.5">
               <Folder className="h-4 w-4 text-primary" />
-              {workspace.accessibleFolders.length}
+              {workspace.foldersCount}
             </div>
             <span className="text-[10px] text-muted-foreground">
               Folders you have rights to
@@ -239,7 +252,7 @@ export const ManageWorkspaceDetailPage: FC = () => {
             </span>
             <div className="text-lg font-black text-foreground mt-0.5 flex items-center gap-1.5">
               <Users className="h-4 w-4 text-primary" />
-              {workspace.members.length}
+              {workspace.membersCount}
             </div>
             <span className="text-[10px] text-muted-foreground">
               Collaborators in space
@@ -252,15 +265,10 @@ export const ManageWorkspaceDetailPage: FC = () => {
             </span>
             <div className="text-lg font-black text-foreground mt-0.5 flex items-center gap-1.5">
               <HardDrive className="h-4 w-4 text-primary" />
-              {(workspace.storageUsedBytes / (1024 * 1024 * 1024)).toFixed(
-                1,
-              )}{" "}
-              GB
+              {formatBytes(workspace.storageUsedBytes)}
             </div>
             <span className="text-[10px] text-muted-foreground">
-              Of{" "}
-              {(workspace.storageQuotaBytes / (1024 * 1024 * 1024)).toFixed(0)}{" "}
-              GB Quota
+              Of {formatBytes(workspace.storageQuotaBytes)} Quota
             </span>
           </div>
 
@@ -280,22 +288,25 @@ export const ManageWorkspaceDetailPage: FC = () => {
         </div>
       </div>
 
-      {/* SECTION 1: Accessible Folders (ONLY SHOWS FOLDERS THE USER IS IN) */}
+      {/* SECTION 1: Accessible Folders (Paginated) */}
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-foreground flex items-center gap-2">
               <Folder className="h-4 w-4 text-primary" />
-              Folders You Have Access To ({workspace.accessibleFolders.length})
+              Folders You Have Access To ({foldersPagination?.total ?? workspace.foldersCount})
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Displaying only folders where you are a member or creator. Click
-              any folder to inspect its documents, avatar, and members.
+              Displaying folders loaded incrementally via dedicated paginated API calls.
             </p>
           </div>
         </div>
 
-        {workspace.accessibleFolders.length === 0 ? (
+        {isFoldersLoading ? (
+          <div className="flex items-center justify-center py-10">
+            <Spinner size="md" />
+          </div>
+        ) : folders.length === 0 ? (
           <div className="p-8 text-center rounded-xl border border-dashed border-border bg-card">
             <Folder className="h-10 w-10 text-muted-foreground mx-auto mb-2 opacity-30" />
             <h4 className="text-sm font-semibold text-foreground">
@@ -307,96 +318,90 @@ export const ManageWorkspaceDetailPage: FC = () => {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {workspace.accessibleFolders.map((folder) => {
-              const myFolderMember = folder.members.find(
-                (m) => m.userId === user?.id,
-              );
-              const myRoleInFolder: FolderMemberRole | undefined =
-                folder.creator.id === user?.id
-                  ? "creator"
-                  : myFolderMember?.role;
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {folders.map((folder) => {
+                const myRoleInFolder: FolderMemberRole | undefined =
+                  folder.creator?.id === user?.id
+                    ? "creator"
+                    : (folder.currentUserRole as FolderMemberRole | undefined);
 
-              return (
-                <div
-                  key={folder.id}
-                  onClick={() =>
-                    navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)
-                  }
-                  className="group rounded-xl border border-border bg-card p-5 hover:border-primary/50 hover:bg-muted/40 transition-all cursor-pointer flex flex-col justify-between space-y-4 shadow-xs"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div className="h-10 w-10 rounded-xl bg-muted/80 text-muted-foreground flex items-center justify-center group-hover:scale-105 transition-transform group-hover:text-foreground">
-                        {folder.isPrivate ? (
-                          <Lock className="h-4 w-4" />
-                        ) : (
-                          <Folder className="h-4 w-4" />
-                        )}
+                return (
+                  <div
+                    key={folder.id}
+                    onClick={() =>
+                      navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)
+                    }
+                    className="group rounded-xl border border-border bg-card p-5 hover:border-primary/50 hover:bg-muted/40 transition-all cursor-pointer flex flex-col justify-between space-y-4 shadow-xs"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <div className="h-10 w-10 rounded-xl bg-muted/80 text-muted-foreground flex items-center justify-center group-hover:scale-105 transition-transform group-hover:text-foreground">
+                          {folder.isPrivate ? (
+                            <Lock className="h-4 w-4" />
+                          ) : (
+                            <Folder className="h-4 w-4" />
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <RoleBadge role={myRoleInFolder || "viewer"} size="xs" type="folder" />
+                          {folder.isPrivate && (
+                            <span className="text-[10px] text-muted-foreground bg-muted border border-border/80 px-1.5 py-0.5 rounded">
+                              Private
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <RoleBadge role={myRoleInFolder || "viewer"} size="xs" type="folder" />
-                        {folder.isPrivate && (
-                          <span className="text-[10px] text-muted-foreground bg-muted border border-border/80 px-1.5 py-0.5 rounded">
-                            Private
-                          </span>
-                        )}
+                      <div>
+                        <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
+                          {folder.name}
+                        </h3>
+                        <p className="text-xs text-muted-foreground line-clamp-2 mt-1 leading-relaxed">
+                          {folder.description ||
+                            "Knowledge repository documents, schemas, and semantic vectors."}
+                        </p>
                       </div>
                     </div>
 
-                    <div>
-                      <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
-                        {folder.name}
-                      </h3>
-                      <p className="text-xs text-muted-foreground line-clamp-2 mt-1 leading-relaxed">
-                        {folder.description ||
-                          "Knowledge repository documents, schemas, and semantic vectors."}
-                      </p>
+                    <div className="pt-3 border-t border-border/50 space-y-2 text-xs">
+                      <div className="flex items-center justify-between text-muted-foreground text-[11px]">
+                        <span className="flex items-center gap-1">
+                          <Users className="h-3 w-3" /> {folder.membersCount} collaborator{folder.membersCount === 1 ? "" : "s"}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <FileText className="h-3 w-3" /> {folder.filesCount}{" "}
+                          document{folder.filesCount === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-end text-[11px]">
+                        <span className="inline-flex items-center gap-1 font-semibold text-foreground group-hover:translate-x-0.5 transition-transform">
+                          Open Folder <ArrowRight className="h-3 w-3" />
+                        </span>
+                      </div>
                     </div>
                   </div>
+                );
+              })}
+            </div>
 
-                  {/* Folder Members & Files Count */}
-                  <div className="pt-3 border-t border-border/50 space-y-2 text-xs">
-                    <div className="flex items-center justify-between text-muted-foreground">
-                      <span className="text-[11px] font-medium">
-                        Folder Collaborators:
-                      </span>
-                      <ThemeAvatarGroup
-                        items={folder.members.map((m) => ({
-                          id: m.userId,
-                          src: m.avatar,
-                          name: m.name,
-                          role: m.role,
-                        }))}
-                        max={3}
-                        size="xs"
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between text-muted-foreground text-[11px] pt-1">
-                      <span className="flex items-center gap-1">
-                        <FileText className="h-3 w-3" /> {folder.filesCount}{" "}
-                        document{folder.filesCount === 1 ? "" : "s"}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-semibold text-foreground group-hover:translate-x-0.5 transition-transform">
-                        Open Folder <ArrowRight className="h-3 w-3" />
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+            <PaginationControls
+              pagination={foldersPagination}
+              onPageChange={setFoldersPage}
+              itemLabel="folders"
+              isFetching={isFoldersFetching}
+            />
           </div>
         )}
       </div>
 
-      {/* SECTION 2: Workspace Members Directory */}
+      {/* SECTION 2: Workspace Members Directory (Paginated) */}
       <div className="space-y-4">
         <div>
           <h2 className="text-base font-bold text-foreground flex items-center gap-2">
             <Users className="h-4 w-4 text-primary" />
-            Workspace Members ({workspace.members.length})
+            Workspace Members ({membersPagination?.total ?? workspace.membersCount})
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             Full collaborator roster for this workspace with their designated
@@ -404,40 +409,55 @@ export const ManageWorkspaceDetailPage: FC = () => {
           </p>
         </div>
 
-        <div className="rounded-xl border border-border bg-card divide-y divide-border/60 overflow-hidden shadow-xs">
-          {workspace.members.map((member) => (
-            <div
-              key={member.userId}
-              className="p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <ThemeAvatar src={member.avatar} name={member.name} size="md" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-foreground truncate">
-                      {member.name}
-                    </span>
-                    {member.userId === user?.id && (
-                      <span className="text-[10px] text-primary font-semibold bg-primary/10 px-1.5 py-0.2 rounded">
-                        You
-                      </span>
-                    )}
+        {isMembersLoading ? (
+          <div className="flex items-center justify-center py-8">
+            <Spinner size="md" />
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-border bg-card divide-y divide-border/60 overflow-hidden shadow-xs">
+              {members.map((member) => (
+                <div
+                  key={member.userId}
+                  className="p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <ThemeAvatar src={member.avatar} name={member.name} size="md" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-foreground truncate">
+                          {member.name}
+                        </span>
+                        {member.userId === user?.id && (
+                          <span className="text-[10px] text-primary font-semibold bg-primary/10 px-1.5 py-0.2 rounded">
+                            You
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground truncate">
+                        {member.email}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[11px] text-muted-foreground truncate">
-                    {member.email}
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="text-[11px] text-muted-foreground hidden sm:inline-flex">
+                      Joined {new Date(member.joinedAt).toLocaleDateString()}
+                    </span>
+                    <RoleBadge role={member.workspaceRole} size="sm" />
                   </div>
                 </div>
-              </div>
-
-              <div className="flex items-center gap-3 shrink-0">
-                <span className="text-[11px] text-muted-foreground hidden sm:inline-flex">
-                  Joined {new Date(member.joinedAt).toLocaleDateString()}
-                </span>
-                <RoleBadge role={member.workspaceRole} size="sm" />
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
+
+            <PaginationControls
+              pagination={membersPagination}
+              onPageChange={setMembersPage}
+              itemLabel="members"
+              isFetching={isMembersFetching}
+            />
+          </div>
+        )}
       </div>
 
       {/* Delete Workspace Confirmation Dialog (Creator only) */}

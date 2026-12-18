@@ -1,4 +1,5 @@
 import { query } from '../../config/database.js'
+import type { PaginationParams } from '../../shared/types/common.types.js'
 import type {
   UpdateUserProfileInput,
   UserDto,
@@ -18,22 +19,38 @@ export function toUserDto(row: UserProfileRecord): UserDto {
 }
 
 export const UserModel = {
-  async findAll(search?: string): Promise<UserProfileRecord[]> {
-    if (search && search.trim()) {
-      const term = `%${search.trim()}%`
-      const res = await query<UserProfileRecord>(
-        `SELECT * FROM user_profiles
-         WHERE name ILIKE $1 OR email ILIKE $1 OR COALESCE(department, '') ILIKE $1
-         ORDER BY created_at ASC`,
-        [term]
-      )
-      return res.rows
+  async findAll(
+    params: PaginationParams = { page: 1, limit: 20, offset: 0 }
+  ): Promise<{ items: UserProfileRecord[]; total: number }> {
+    const values: unknown[] = []
+    const conditions: string[] = []
+
+    if (params.search) {
+      values.push(`%${params.search}%`)
+      const p = `$${values.length}`
+      conditions.push(`(name ILIKE ${p} OR email ILIKE ${p} OR COALESCE(department, '') ILIKE ${p})`)
     }
 
-    const res = await query<UserProfileRecord>(
-      `SELECT * FROM user_profiles ORDER BY created_at ASC`
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+    const countRes = await query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total FROM user_profiles ${whereClause}`,
+      values
     )
-    return res.rows
+    const total = Number(countRes.rows[0]?.total || 0)
+    if (total === 0) {
+      return { items: [], total: 0 }
+    }
+
+    const limitIdx = values.length + 1
+    const offsetIdx = values.length + 2
+    const res = await query<UserProfileRecord>(
+      `SELECT * FROM user_profiles
+       ${whereClause}
+       ORDER BY created_at ASC
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...values, params.limit, params.offset]
+    )
+    return { items: res.rows, total }
   },
 
   async findById(userId: string): Promise<UserProfileRecord | null> {

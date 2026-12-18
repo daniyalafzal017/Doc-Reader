@@ -48,7 +48,7 @@ export const AuthService = {
     // Provision a starter personal workspace + 'Only Me' folder for the new user
     const existingWorkspaces = await WorkspaceService.listWorkspaces(profile.id)
     const defaultWorkspace =
-      existingWorkspaces[0] ||
+      existingWorkspaces.data[0] ||
       (await WorkspaceService.createWorkspace(
         {
           name: `${profile.name.split(' ')[0]}'s Workspace`,

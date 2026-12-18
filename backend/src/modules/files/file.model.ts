@@ -90,7 +90,7 @@ export const FileModel = {
     return res.rows[0] || null
   },
 
-  async search(params: SearchFilesInput): Promise<FileRow[]> {
+  async search(params: SearchFilesInput): Promise<{ items: FileRow[]; total: number }> {
     const conditions: string[] = ['d.deleted_at IS NULL']
     const values: unknown[] = []
 
@@ -110,23 +110,39 @@ export const FileModel = {
       values.push(params.extension.toLowerCase().replace(/^\./, ''))
       conditions.push(`d.extension = $${values.length}`)
     }
-    if (params.q && params.q.trim()) {
-      values.push(`%${params.q.trim()}%`)
+    const term = (params.search ?? params.q ?? '').trim()
+    if (term) {
+      values.push(`%${term}%`)
       conditions.push(
         `(d.name ILIKE $${values.length} OR COALESCE(d.summary, '') ILIKE $${values.length})`
       )
     }
 
+    const whereClause = `WHERE ${conditions.join(' AND ')}`
+    const countRes = await query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total FROM documents d ${whereClause}`,
+      values
+    )
+    const total = Number(countRes.rows[0]?.total || 0)
+    if (total === 0) {
+      return { items: [], total: 0 }
+    }
+
+    const limit = params.limit ?? 20
+    const offset = params.offset ?? 0
+    const limitIdx = values.length + 1
+    const offsetIdx = values.length + 2
+
     const res = await query<FileRow>(
       `SELECT d.*, up.name AS author_name, up.email AS author_email, up.avatar AS author_avatar
        FROM documents d
        LEFT JOIN user_profiles up ON up.id = d.author_id
-       WHERE ${conditions.join(' AND ')}
+       ${whereClause}
        ORDER BY d.created_at DESC
-       LIMIT 100`,
-      values
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...values, limit, offset]
     )
-    return res.rows
+    return { items: res.rows, total }
   },
 
   async update(fileId: string, input: UpdateFileInput): Promise<FileRow | null> {

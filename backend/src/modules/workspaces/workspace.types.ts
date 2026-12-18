@@ -26,19 +26,6 @@ export interface WorkspaceMemberDto {
   status: string
 }
 
-export interface WorkspaceFolderSummaryDto {
-  id: string
-  workspaceId: string
-  name: string
-  description: string
-  isPrivate: boolean
-  createdAt: string
-  updatedAt: string
-  filesCount: number
-  content: unknown[]
-  members: unknown[]
-}
-
 export interface WorkspaceDto {
   id: string
   ownerId: string
@@ -54,10 +41,10 @@ export interface WorkspaceDto {
   createdAt: string
   updatedAt: string
   currentUserRole: WorkspaceRole | string
-  accessibleFoldersCount: number
-  accessibleFolders: WorkspaceFolderSummaryDto[]
-  members: WorkspaceMemberDto[]
-  folders: WorkspaceFolderSummaryDto[]
+  defaultFolderId: string | null
+  foldersCount: number
+  membersCount: number
+  filesCount: number
 }
 
 export interface CreateWorkspaceInput {

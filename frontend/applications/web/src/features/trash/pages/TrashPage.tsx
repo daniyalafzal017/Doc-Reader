@@ -5,35 +5,24 @@ import {
   AlertTriangle,
   FileText,
   Folder,
-  Search,
-  CheckCircle2,
 } from 'lucide-react'
-import { ThemeButton, DeleteConfirmationDialog } from '@packages/library'
+import { ThemeButton, DeleteConfirmationDialog, Spinner } from '@packages/library'
 import { useTrash } from '../hooks/useTrash'
-import { WORKSPACES } from '../../../data/workspaces'
+import { useWorkspaces } from '../../workspace/hooks/useWorkspace'
+import { PaginationControls } from '../../../components/common/PaginationControls'
 
 export const TrashPage: FC = () => {
-  const workspace = WORKSPACES[0]
-  const { items: queryItems, restoreItem, permanentDelete, emptyTrash, isLoading } = useTrash(workspace.id)
+  const [page, setPage] = useState(1)
+  const { workspaces } = useWorkspaces({ page: 1, limit: 10 })
+  const activeWorkspace = workspaces[0]
+  const { items, pagination, restoreItem, permanentDelete, emptyTrash, isLoading, isFetching } =
+    useTrash(activeWorkspace?.id, { page, limit: 15 })
 
-  const [localItems, setLocalItems] = useState<any[] | null>(null)
   const [emptyTrashConfirm, setEmptyTrashConfirm] = useState(false)
-  const items = localItems || queryItems
 
   const handleEmptyTrashConfirm = async () => {
     await emptyTrash()
-    setLocalItems([])
     setEmptyTrashConfirm(false)
-  }
-
-  const handleRestore = async (id: string) => {
-    await restoreItem(id)
-    setLocalItems(items.filter((i) => i.id !== id))
-  }
-
-  const handleDelete = async (id: string) => {
-    await permanentDelete(id)
-    setLocalItems(items.filter((i) => i.id !== id))
   }
 
   return (
@@ -49,7 +38,11 @@ export const TrashPage: FC = () => {
             Trash
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Deleted files and folders in <span className="text-foreground font-medium">{workspace.name}</span>. Items are permanently deleted after 30 days.
+            Deleted files in{' '}
+            <span className="text-foreground font-medium">
+              {activeWorkspace?.name || 'your workspace'}
+            </span>
+            . Restore items or purge them permanently from Neon Object Storage.
           </p>
         </div>
 
@@ -68,23 +61,27 @@ export const TrashPage: FC = () => {
       </div>
 
       {/* Info notice */}
-      <div className="p-4 rounded-xl border border-amber-500/20 bg-amber-500/5 text-xs text-amber-500 flex items-center gap-2.5">
-        <AlertTriangle className="h-4 w-4 shrink-0" />
+      <div className="p-4 rounded-xl border border-border bg-muted/40 text-xs text-muted-foreground flex items-center gap-2.5">
+        <AlertTriangle className="h-4 w-4 shrink-0 text-primary" />
         <span>
-          Recovered items will return to their original folder. Files deleted permanently cannot be restored from vectors.
+          Recovered items return to their original folder. Permanent deletion removes both the database record and S3 object.
         </span>
       </div>
 
       {/* Trash Contents or Empty State */}
       <div className="rounded-xl border border-border bg-card overflow-hidden">
-        {items.length === 0 ? (
+        {isLoading ? (
+          <div className="flex items-center justify-center py-16">
+            <Spinner size="md" />
+          </div>
+        ) : items.length === 0 ? (
           <div className="p-16 text-center">
             <div className="h-14 w-14 rounded-2xl bg-muted/50 text-muted-foreground flex items-center justify-center mx-auto mb-4 border border-border/50">
               <Trash2 className="h-7 w-7 opacity-40" />
             </div>
             <h3 className="text-base font-bold text-foreground">Trash is empty</h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-              Any documents or folders you delete will appear here for 30 days before being permanently purged.
+              Any files you delete will appear here so you can restore or permanently purge them.
             </p>
           </div>
         ) : (
@@ -103,7 +100,7 @@ export const TrashPage: FC = () => {
                 {items.map((item) => (
                   <tr key={item.id} className="hover:bg-muted/20 transition-colors">
                     <td className="px-4 py-3 font-medium flex items-center gap-2.5">
-                      {item.type === 'folder' ? (
+                      {item.type.toLowerCase() === 'folder' ? (
                         <Folder className="h-4 w-4 text-muted-foreground shrink-0" />
                       ) : (
                         <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -114,16 +111,27 @@ export const TrashPage: FC = () => {
                       {item.originalLocation}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">{item.size}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{item.deletedAt}</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-muted-foreground">
+                      {new Date(item.deletedAt).toLocaleDateString()}
+                    </td>
+                    <td className="px-4 py-3 text-right space-x-2">
                       <ThemeButton
                         variant="ghost"
                         size="sm"
                         leftIcon={<RotateCcw className="h-3 w-3" />}
-                        onClick={() => handleRestore(item.id)}
+                        onClick={() => void restoreItem(item.id)}
                         className="text-xs text-foreground hover:bg-muted h-7 px-2"
                       >
                         Restore
+                      </ThemeButton>
+                      <ThemeButton
+                        variant="ghost"
+                        size="sm"
+                        leftIcon={<Trash2 className="h-3 w-3" />}
+                        onClick={() => void permanentDelete(item.id)}
+                        className="text-xs text-destructive hover:bg-destructive/10 h-7 px-2"
+                      >
+                        Purge
                       </ThemeButton>
                     </td>
                   </tr>
@@ -134,13 +142,20 @@ export const TrashPage: FC = () => {
         )}
       </div>
 
+      <PaginationControls
+        pagination={pagination}
+        onPageChange={setPage}
+        itemLabel="deleted items"
+        isFetching={isFetching}
+      />
+
       {/* Empty Trash Confirmation Dialog */}
       <DeleteConfirmationDialog
         isOpen={emptyTrashConfirm}
         onClose={() => setEmptyTrashConfirm(false)}
-        onConfirm={handleEmptyTrashConfirm}
+        onConfirm={() => void handleEmptyTrashConfirm()}
         title="Empty Trash Bin"
-        description="Are you sure you want to permanently empty the trash bin? All deleted files and folders will be purged immediately and cannot be recovered."
+        description="Are you sure you want to permanently empty the trash bin? All deleted files will be purged from Neon Object Storage immediately."
         confirmText="Empty All Items"
       />
     </div>

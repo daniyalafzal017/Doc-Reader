@@ -1,6 +1,14 @@
 import { useEffect, type ReactNode } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom'
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  useLocation,
+  useParams,
+} from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
+import { Spinner } from '@packages/library'
 import { queryClient } from './config/queryClient'
 import { useUIStore } from './store/useUIStore'
 import { useAuthStore } from './store/useAuthStore'
@@ -15,17 +23,14 @@ import { SettingsPage } from './features/settings/pages/SettingsPage'
 import { MeetingsPage } from './features/meetings/pages/MeetingsPage'
 import { ManageWorkspacesPage } from './features/manage-workspaces/pages/ManageWorkspacesPage'
 import { ManageWorkspaceDetailPage } from './features/manage-workspaces/pages/ManageWorkspaceDetailPage'
-import { WORKSPACES, getWorkspaceById, getOnlyMeFolder, mockDb } from './data/workspaces'
+import { useWorkspace, useWorkspaces } from './features/workspace/hooks/useWorkspace'
 
-const DEFAULT_WORKSPACE = WORKSPACES[0]
-const DEFAULT_ONLY_ME = getOnlyMeFolder(DEFAULT_WORKSPACE)
-const DEFAULT_ROUTE = `/workspaces/${DEFAULT_WORKSPACE.id}/folders/${DEFAULT_ONLY_ME.id}`
-
-function getUserDefaultRoute(userId?: string): string {
-  const userWorkspaces = userId ? mockDb.getWorkspacesByUserId(userId) : []
-  const targetWs = userWorkspaces[0] || DEFAULT_WORKSPACE
-  const onlyMe = getOnlyMeFolder(targetWs)
-  return `/workspaces/${targetWs.id}/folders/${onlyMe.id}`
+function LoadingScreen() {
+  return (
+    <div className="flex h-full w-full items-center justify-center">
+      <Spinner size="lg" />
+    </div>
+  )
 }
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
@@ -44,45 +49,86 @@ function AdminProtectedRoute({ children }: { children: ReactNode }) {
   const location = useLocation()
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location, defaultAdmin: true }} replace />
+    return (
+      <Navigate
+        to="/login"
+        state={{ from: location, defaultAdmin: true }}
+        replace
+      />
+    )
   }
 
   const isAdminUser =
     activePortal === 'admin' || user?.role === 'admin' || user?.role === 'superadmin'
 
   if (!isAdminUser) {
-    return <Navigate to={getUserDefaultRoute(user?.id)} replace />
-  }
-
-  return <>{children}</>
-}
-
-function PublicRoute({ children }: { children: ReactNode }) {
-  const { isAuthenticated, user, activePortal } = useAuthStore()
-
-  if (isAuthenticated) {
-    if (activePortal === 'admin') {
-      return <Navigate to="/admin" replace />
-    }
-    return <Navigate to={getUserDefaultRoute(user?.id)} replace />
+    return <Navigate to="/" replace />
   }
 
   return <>{children}</>
 }
 
 function HomeIndexRedirect() {
-  const { user, activePortal } = useAuthStore()
+  const { activePortal } = useAuthStore()
+  const { workspaces, isLoading } = useWorkspaces()
+
   if (activePortal === 'admin') {
     return <Navigate to="/admin" replace />
   }
-  return <Navigate to={getUserDefaultRoute(user?.id)} replace />
+
+  if (isLoading) {
+    return <LoadingScreen />
+  }
+
+  const targetWs = workspaces[0]
+  if (!targetWs) {
+    return <Navigate to="/manage-workspaces" replace />
+  }
+
+  if (targetWs.defaultFolderId) {
+    return (
+      <Navigate
+        to={`/workspaces/${targetWs.id}/folders/${targetWs.defaultFolderId}`}
+        replace
+      />
+    )
+  }
+
+  return <Navigate to={`/workspaces/${targetWs.id}/overview`} replace />
+}
+
+function PublicRoute({ children }: { children: ReactNode }) {
+  const { isAuthenticated } = useAuthStore()
+
+  if (isAuthenticated) {
+    return <HomeIndexRedirect />
+  }
+
+  return <>{children}</>
 }
 
 function WorkspaceDefaultRedirect() {
   const { workspaceId } = useParams<{ workspaceId: string }>()
-  const ws = getWorkspaceById(workspaceId)
-  const onlyMe = getOnlyMeFolder(ws)
-  return <Navigate to={`/workspaces/${ws.id}/folders/${onlyMe.id}`} replace />
+  const { workspace, isLoading } = useWorkspace(workspaceId)
+
+  if (isLoading && !workspace) {
+    return <LoadingScreen />
+  }
+
+  if (!workspace) {
+    return <Navigate to="/manage-workspaces" replace />
+  }
+
+  if (workspace.defaultFolderId) {
+    return (
+      <Navigate
+        to={`/workspaces/${workspace.id}/folders/${workspace.defaultFolderId}`}
+        replace
+      />
+    )
+  }
+
+  return <Navigate to={`/workspaces/${workspace.id}/overview`} replace />
 }
 
 export function App() {
@@ -128,16 +174,28 @@ export function App() {
               }
             >
               <Route index element={<HomeIndexRedirect />} />
-              <Route path="workspaces/:workspaceId" element={<WorkspaceDefaultRedirect />} />
-              <Route path="workspaces/:workspaceId/overview" element={<WorkspacePage />} />
-              <Route path="workspaces/:workspaceId/folders/:folderId" element={<FolderDetailPage />} />
+              <Route
+                path="workspaces/:workspaceId"
+                element={<WorkspaceDefaultRedirect />}
+              />
+              <Route
+                path="workspaces/:workspaceId/overview"
+                element={<WorkspacePage />}
+              />
+              <Route
+                path="workspaces/:workspaceId/folders/:folderId"
+                element={<FolderDetailPage />}
+              />
               <Route path="storage" element={<StoragePage />} />
               <Route path="trash" element={<TrashPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="meetings" element={<MeetingsPage />} />
               <Route path="manage-workspaces" element={<ManageWorkspacesPage />} />
-              <Route path="manage-workspaces/:workspaceId" element={<ManageWorkspaceDetailPage />} />
-              <Route path="*" element={<Navigate to={DEFAULT_ROUTE} replace />} />
+              <Route
+                path="manage-workspaces/:workspaceId"
+                element={<ManageWorkspaceDetailPage />}
+              />
+              <Route path="*" element={<HomeIndexRedirect />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

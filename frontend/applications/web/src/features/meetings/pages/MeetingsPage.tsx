@@ -2,27 +2,51 @@ import { useState, type FC } from 'react'
 import {
   Video,
   Calendar,
-  Plus,
   Users,
   Mic,
   MicOff,
   VideoOff,
-  Copy,
-  ExternalLink,
-  Sparkles,
-  Clock,
 } from 'lucide-react'
-import { ThemeButton, ThemeAvatarGroup, LeaveConfirmationDialog } from '@packages/library'
+import {
+  ThemeButton,
+  ThemeAvatarGroup,
+  LeaveConfirmationDialog,
+  Spinner,
+} from '@packages/library'
 import { useMeetings } from '../hooks/useMeetings'
-import { WORKSPACES } from '../../../data/workspaces'
+import { useWorkspaceMembers, useWorkspaces } from '../../workspace/hooks/useWorkspace'
+import { PaginationControls } from '../../../components/common/PaginationControls'
+import type { MeetingSession } from '../types'
 
 export const MeetingsPage: FC = () => {
-  const workspace = WORKSPACES[0]
-  const { startLiveMeeting, isStarting } = useMeetings(workspace.id)
-  const [inInstantRoom, setInInstantRoom] = useState(false)
+  const [page, setPage] = useState(1)
+  const { workspaces } = useWorkspaces({ page: 1, limit: 10 })
+  const workspace = workspaces[0]
+  const { meetings, pagination, isLoading, isFetching, startLiveMeeting, isStarting, endMeeting } =
+    useMeetings(workspace?.id, { page, limit: 12 })
+
+  const [activeMeeting, setActiveMeeting] = useState<MeetingSession | null>(null)
+  const { members: workspaceMembers } = useWorkspaceMembers(
+    workspace?.id,
+    { page: 1, limit: 10 },
+    Boolean(activeMeeting)
+  )
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false)
   const [micActive, setMicActive] = useState(true)
   const [camActive, setCamActive] = useState(true)
+
+  const handleStartRoom = async () => {
+    const started = await startLiveMeeting('Live Workspace Huddle')
+    setActiveMeeting(started)
+  }
+
+  const handleLeaveConfirm = async () => {
+    if (activeMeeting) {
+      await endMeeting(activeMeeting.id)
+    }
+    setShowLeaveConfirm(false)
+    setActiveMeeting(null)
+  }
 
   return (
     <div className="space-y-8 animate-in fade-in-0 duration-300">
@@ -37,39 +61,40 @@ export const MeetingsPage: FC = () => {
             Meetings & Huddles
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Live audio, video, and AI-assisted document review for <span className="text-foreground font-medium">{workspace.name}</span>.
+            Live audio, video, and AI-assisted document review for{' '}
+            <span className="text-foreground font-medium">
+              {workspace?.name || 'your workspace'}
+            </span>
+            .
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
           <ThemeButton
-            variant="outline"
-            size="sm"
-            leftIcon={<Calendar className="h-4 w-4" />}
-            onClick={() => alert('Schedule Meeting calendar prompt')}
-          >
-            Schedule
-          </ThemeButton>
-          <ThemeButton
             variant="primary"
             size="sm"
             leftIcon={<Video className="h-4 w-4" />}
-            onClick={() => setInInstantRoom(true)}
+            isLoading={isStarting}
+            loadingText="Starting..."
+            disabled={!workspace}
+            onClick={() => void handleStartRoom()}
           >
             New Meeting
           </ThemeButton>
         </div>
       </div>
 
-      {/* Instant Active Meeting Room Preview (if started) */}
-      {inInstantRoom && (
+      {/* Active Meeting Room */}
+      {activeMeeting && (
         <div className="p-6 rounded-2xl border border-primary/40 bg-card space-y-4 shadow-xl animate-in zoom-in-95">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <h3 className="text-sm font-bold text-foreground">Live Workspace Huddle</h3>
+              <span className="h-2.5 w-2.5 rounded-full bg-primary animate-pulse" />
+              <h3 className="text-sm font-bold text-foreground">
+                {activeMeeting.title}
+              </h3>
               <span className="text-[10px] text-primary bg-primary/10 px-2 py-0.5 rounded font-mono font-semibold">
-                intelli-meet/{workspace.id}
+                {activeMeeting.roomUri}
               </span>
             </div>
 
@@ -77,42 +102,48 @@ export const MeetingsPage: FC = () => {
               onClick={() => setShowLeaveConfirm(true)}
               className="text-xs text-destructive hover:bg-destructive/10 px-2.5 py-1 rounded-lg transition-colors font-medium"
             >
-              Leave Room
+              End & Leave Room
             </button>
           </div>
 
           <div className="aspect-video max-h-72 w-full rounded-xl bg-muted/60 border border-border/50 flex flex-col items-center justify-center relative overflow-hidden">
-            {/* Attendees in room */}
-            <div className="absolute top-4 right-4 flex items-center gap-2 bg-background/90 px-2.5 py-1 rounded-full border border-border shadow-sm">
-              <span className="text-[11px] text-muted-foreground font-semibold">Active:</span>
-              <ThemeAvatarGroup
-                items={workspace.members.map((m) => ({
-                  id: m.userId,
-                  src: m.avatar,
-                  name: m.name,
-                  role: m.workspaceRole,
-                }))}
-                max={3}
-                size="xs"
-              />
-            </div>
+            {workspaceMembers.length > 0 && (
+              <div className="absolute top-4 right-4 flex items-center gap-2 bg-background/90 px-2.5 py-1 rounded-full border border-border shadow-sm">
+                <span className="text-[11px] text-muted-foreground font-semibold">
+                  Workspace:
+                </span>
+                <ThemeAvatarGroup
+                  items={workspaceMembers.map((m) => ({
+                    id: m.userId,
+                    src: m.avatar,
+                    name: m.name,
+                    role: m.workspaceRole,
+                  }))}
+                  max={3}
+                  size="xs"
+                />
+              </div>
+            )}
 
             <div className="text-center p-6">
               <div className="h-14 w-14 rounded-full bg-muted/60 text-muted-foreground flex items-center justify-center mx-auto mb-3">
                 <Users className="h-7 w-7" />
               </div>
-              <p className="text-sm font-bold text-foreground">You are in the meeting room</p>
+              <p className="text-sm font-bold text-foreground">
+                You are in the meeting room
+              </p>
               <p className="text-xs text-muted-foreground mt-0.5">
-                AI Knowledge Assistant is actively listening for live RFC citations.
+                Session persisted in Lakebase Postgres.
               </p>
             </div>
 
-            {/* Media controls */}
             <div className="absolute bottom-4 inset-x-0 flex items-center justify-center gap-2">
               <button
                 onClick={() => setMicActive(!micActive)}
                 className={`p-2 rounded-full border transition-colors ${
-                  micActive ? 'bg-card text-foreground border-border' : 'bg-destructive text-white border-destructive'
+                  micActive
+                    ? 'bg-card text-foreground border-border'
+                    : 'bg-destructive text-destructive-foreground border-destructive'
                 }`}
                 title={micActive ? 'Mute' : 'Unmute'}
               >
@@ -121,7 +152,9 @@ export const MeetingsPage: FC = () => {
               <button
                 onClick={() => setCamActive(!camActive)}
                 className={`p-2 rounded-full border transition-colors ${
-                  camActive ? 'bg-card text-foreground border-border' : 'bg-destructive text-white border-destructive'
+                  camActive
+                    ? 'bg-card text-foreground border-border'
+                    : 'bg-destructive text-destructive-foreground border-destructive'
                 }`}
                 title={camActive ? 'Turn off Camera' : 'Turn on Camera'}
               >
@@ -132,50 +165,94 @@ export const MeetingsPage: FC = () => {
         </div>
       )}
 
-      {/* Upcoming Meetings List or Empty State */}
+      {/* Meetings List */}
       <div className="space-y-4">
-        <h2 className="text-base font-bold text-foreground">Scheduled Sessions</h2>
-        
-        <div className="rounded-xl border border-border bg-card overflow-hidden p-12 text-center">
-          <div className="h-12 w-12 rounded-xl bg-muted/60 text-muted-foreground flex items-center justify-center mx-auto mb-3">
-            <Calendar className="h-6 w-6" />
+        <h2 className="text-base font-bold text-foreground">Workspace Sessions</h2>
+
+        {isLoading ? (
+          <div className="flex items-center justify-center py-12">
+            <Spinner size="md" />
           </div>
-          <h3 className="text-base font-bold text-foreground">No upcoming meetings scheduled</h3>
-          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-            Collaborate on architecture specs with your team members in real-time with automatic semantic note generation.
-          </p>
-          <div className="mt-5 flex items-center justify-center gap-3">
-            <ThemeButton
-              variant="outline"
-              size="sm"
-              leftIcon={<Calendar className="h-3.5 w-3.5" />}
-              onClick={() => alert('Schedule Meeting calendar prompt')}
-            >
-              Schedule a Meeting
-            </ThemeButton>
-            <ThemeButton
-              variant="primary"
-              size="sm"
-              leftIcon={<Video className="h-3.5 w-3.5" />}
-              onClick={() => setInInstantRoom(true)}
-            >
-              Start Instant Huddle
-            </ThemeButton>
+        ) : meetings.length === 0 ? (
+          <div className="rounded-xl border border-border bg-card overflow-hidden p-12 text-center">
+            <div className="h-12 w-12 rounded-xl bg-muted/60 text-muted-foreground flex items-center justify-center mx-auto mb-3">
+              <Calendar className="h-6 w-6" />
+            </div>
+            <h3 className="text-base font-bold text-foreground">
+              No meeting sessions yet
+            </h3>
+            <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+              Start an instant huddle with your workspace team members.
+            </p>
+            <div className="mt-5 flex items-center justify-center gap-3">
+              <ThemeButton
+                variant="primary"
+                size="sm"
+                leftIcon={<Video className="h-3.5 w-3.5" />}
+                isLoading={isStarting}
+                disabled={!workspace}
+                onClick={() => void handleStartRoom()}
+              >
+                Start Instant Huddle
+              </ThemeButton>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {meetings.map((m) => (
+              <div
+                key={m.id}
+                className="p-4 rounded-xl border border-border bg-card flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-foreground truncate">
+                      {m.title}
+                    </span>
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                        m.isLive
+                          ? 'bg-primary/15 text-primary'
+                          : 'bg-muted text-muted-foreground'
+                      }`}
+                    >
+                      {m.isLive ? 'Live' : 'Ended'}
+                    </span>
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-1 font-mono">
+                    {m.roomUri}
+                  </div>
+                </div>
+                {m.isLive && (
+                  <ThemeButton
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setActiveMeeting(m)}
+                  >
+                    Join
+                  </ThemeButton>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <PaginationControls
+          pagination={pagination}
+          onPageChange={setPage}
+          itemLabel="sessions"
+          isFetching={isFetching}
+        />
       </div>
 
       {/* Leave Room Confirmation Dialog */}
       <LeaveConfirmationDialog
         isOpen={showLeaveConfirm}
         onClose={() => setShowLeaveConfirm(false)}
-        onConfirm={() => {
-          setShowLeaveConfirm(false)
-          setInInstantRoom(false)
-        }}
-        itemName={`Live Huddle (${workspace.name})`}
+        onConfirm={() => void handleLeaveConfirm()}
+        itemName={`Live Huddle (${workspace?.name || 'Workspace'})`}
         itemType="huddle room"
-        confirmText="Leave Room"
+        confirmText="End & Leave"
         cancelText="Stay in Room"
       />
     </div>

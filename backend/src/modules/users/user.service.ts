@@ -1,14 +1,21 @@
 import { cache } from '../../config/redis.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
+import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
+import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { UserModel, toUserDto } from './user.model.js'
 import type { UpdateUserProfileInput, UserDto } from './user.types.js'
 
+const DEFAULT_PAGINATION: PaginationParams = { page: 1, limit: 20, offset: 0 }
+
 export const UserService = {
-  async listUsers(search?: string): Promise<UserDto[]> {
-    const key = `users:list:${(search || '').trim().toLowerCase()}`
+  async listUsers(
+    params: PaginationParams = DEFAULT_PAGINATION
+  ): Promise<PaginatedResponse<UserDto>> {
+    const searchKey = (params.search || '').trim().toLowerCase()
+    const key = `users:list:p${params.page}:l${params.limit}:s${searchKey}`
     return cache.getOrSet(key, 30, async () => {
-      const rows = await UserModel.findAll(search)
-      return rows.map(toUserDto)
+      const { items, total } = await UserModel.findAll(params)
+      return buildPaginatedResponse(items.map(toUserDto), total, params.page, params.limit)
     })
   },
 

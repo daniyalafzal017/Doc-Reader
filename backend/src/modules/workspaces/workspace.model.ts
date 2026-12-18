@@ -1,34 +1,30 @@
 import { query } from '../../config/database.js'
-import { DEFAULT_WORKSPACE_COLORS } from '../../shared/types/common.types.js'
+import {
+  DEFAULT_WORKSPACE_COLORS,
+  type PaginationParams,
+} from '../../shared/types/common.types.js'
 import type {
   UpdateWorkspaceInput,
   WorkspaceDto,
-  WorkspaceFolderSummaryDto,
   WorkspaceMemberDto,
   WorkspaceRow,
 } from './workspace.types.js'
 
-interface FolderAggRow {
-  id: string
+interface FolderStatsRow {
   workspace_id: string
-  name: string
-  description: string | null
-  is_private: boolean
-  creator_id: string | null
-  created_at: string
-  updated_at: string
-  files_count: string
+  folders_count: number
+  default_folder_id: string | null
 }
 
-interface MemberAggRow {
+interface MemberStatsRow {
   workspace_id: string
-  user_id: string
-  workspace_role: string
-  status: string
-  joined_at: string
-  name: string | null
-  email: string | null
-  avatar: string | null
+  members_count: number
+  current_user_role: string | null
+}
+
+interface FileStatsRow {
+  workspace_id: string
+  files_count: number
 }
 
 async function hydrateWorkspacesBatch(
@@ -37,87 +33,79 @@ async function hydrateWorkspacesBatch(
 ): Promise<WorkspaceDto[]> {
   if (rows.length === 0) return []
   const wsIds = rows.map((r) => r.id)
+  const userIdParam = currentUserId ?? null
 
-  const [foldersRes, membersRes, folderMembersRes] = await Promise.all([
-    query<FolderAggRow>(
-      `SELECT f.id, f.workspace_id, f.name, f.description, f.is_private, f.creator_id,
-              f.created_at, f.updated_at,
-              COUNT(d.id) FILTER (WHERE d.deleted_at IS NULL)::text AS files_count
+  const [folderStatsRes, memberStatsRes, fileStatsRes] = await Promise.all([
+    query<FolderStatsRow>(
+      `SELECT f.workspace_id,
+              COUNT(*) FILTER (
+                WHERE $2::text IS NULL
+                   OR NOT f.is_private
+                   OR w.owner_id = $2
+                   OR EXISTS (
+                     SELECT 1 FROM folder_members fm
+                     WHERE fm.folder_id = f.id AND fm.user_id = $2
+                   )
+              )::int AS folders_count,
+              (
+                ARRAY_AGG(f.id ORDER BY f.is_private DESC, f.created_at ASC)
+                FILTER (
+                  WHERE $2::text IS NULL
+                     OR NOT f.is_private
+                     OR w.owner_id = $2
+                     OR EXISTS (
+                       SELECT 1 FROM folder_members fm
+                       WHERE fm.folder_id = f.id AND fm.user_id = $2
+                     )
+                )
+              )[1] AS default_folder_id
+       FROM folders f
+       JOIN workspaces w ON w.id = f.workspace_id
+       WHERE f.workspace_id = ANY($1::text[])
+       GROUP BY f.workspace_id`,
+      [wsIds, userIdParam]
+    ),
+    query<MemberStatsRow>(
+      `SELECT wm.workspace_id,
+              COUNT(*)::int AS members_count,
+              MAX(CASE WHEN wm.user_id = $2 THEN wm.workspace_role END) AS current_user_role
+       FROM workspace_members wm
+       WHERE wm.workspace_id = ANY($1::text[])
+       GROUP BY wm.workspace_id`,
+      [wsIds, userIdParam]
+    ),
+    query<FileStatsRow>(
+      `SELECT f.workspace_id,
+              COUNT(d.id) FILTER (WHERE d.deleted_at IS NULL)::int AS files_count
        FROM folders f
        LEFT JOIN documents d ON d.folder_id = f.id
        WHERE f.workspace_id = ANY($1::text[])
-       GROUP BY f.id
-       ORDER BY f.is_private DESC, f.created_at ASC`,
+       GROUP BY f.workspace_id`,
       [wsIds]
     ),
-    query<MemberAggRow>(
-      `SELECT wm.workspace_id, wm.user_id, wm.workspace_role, wm.status, wm.joined_at,
-              up.name, up.email, up.avatar
-       FROM workspace_members wm
-       LEFT JOIN user_profiles up ON up.id = wm.user_id
-       WHERE wm.workspace_id = ANY($1::text[])
-       ORDER BY wm.joined_at ASC`,
-      [wsIds]
-    ),
-    currentUserId
-      ? query<{ folder_id: string }>(
-          `SELECT fm.folder_id
-           FROM folder_members fm
-           JOIN folders f ON f.id = fm.folder_id
-           WHERE f.workspace_id = ANY($1::text[]) AND fm.user_id = $2`,
-          [wsIds, currentUserId]
-        )
-      : Promise.resolve({ rows: [] as Array<{ folder_id: string }> }),
   ])
 
-  const userFolderSet = new Set(folderMembersRes.rows.map((r) => r.folder_id))
-
-  const foldersByWs = new Map<string, WorkspaceFolderSummaryDto[]>()
-  for (const f of foldersRes.rows) {
-    const list = foldersByWs.get(f.workspace_id) || []
-    list.push({
-      id: f.id,
-      workspaceId: f.workspace_id,
-      name: f.name,
-      description: f.description || '',
-      isPrivate: f.is_private,
-      createdAt: f.created_at,
-      updatedAt: f.updated_at,
-      filesCount: Number(f.files_count || 0),
-      content: [],
-      members: [],
-    })
-    foldersByWs.set(f.workspace_id, list)
+  const folderStatsByWs = new Map<string, FolderStatsRow>()
+  for (const row of folderStatsRes.rows) {
+    folderStatsByWs.set(row.workspace_id, row)
   }
 
-  const membersByWs = new Map<string, WorkspaceMemberDto[]>()
-  for (const m of membersRes.rows) {
-    const list = membersByWs.get(m.workspace_id) || []
-    list.push({
-      userId: m.user_id,
-      name: m.name || m.user_id,
-      email: m.email || '',
-      avatar: m.avatar || '',
-      workspaceRole: m.workspace_role,
-      joinedAt: m.joined_at,
-      status: m.status,
-    })
-    membersByWs.set(m.workspace_id, list)
+  const memberStatsByWs = new Map<string, MemberStatsRow>()
+  for (const row of memberStatsRes.rows) {
+    memberStatsByWs.set(row.workspace_id, row)
+  }
+
+  const fileStatsByWs = new Map<string, number>()
+  for (const row of fileStatsRes.rows) {
+    fileStatsByWs.set(row.workspace_id, Number(row.files_count || 0))
   }
 
   return rows.map((ws) => {
-    const folders = foldersByWs.get(ws.id) || []
-    const members = membersByWs.get(ws.id) || []
-    const memberEntry = currentUserId
-      ? members.find((m) => m.userId === currentUserId)
-      : undefined
+    const fStats = folderStatsByWs.get(ws.id)
+    const mStats = memberStatsByWs.get(ws.id)
     const currentUserRole =
-      memberEntry?.workspaceRole ||
+      mStats?.current_user_role ||
       (ws.owner_id === currentUserId ? 'creator' : 'member')
-
-    const accessibleFolders = currentUserId
-      ? folders.filter((f) => !f.isPrivate || userFolderSet.has(f.id) || ws.owner_id === currentUserId)
-      : folders
 
     return {
       id: ws.id,
@@ -137,28 +125,63 @@ async function hydrateWorkspacesBatch(
       createdAt: ws.created_at,
       updatedAt: ws.updated_at,
       currentUserRole,
-      accessibleFoldersCount: accessibleFolders.length,
-      accessibleFolders,
-      members,
-      folders,
+      defaultFolderId: fStats?.default_folder_id || null,
+      foldersCount: Number(fStats?.folders_count || 0),
+      membersCount: Number(mStats?.members_count || 0),
+      filesCount: fileStatsByWs.get(ws.id) || 0,
     }
   })
 }
 
 export const WorkspaceModel = {
-  async findAll(userId?: string): Promise<WorkspaceDto[]> {
-    const res = userId
-      ? await query<WorkspaceRow>(
-          `SELECT DISTINCT w.*
-           FROM workspaces w
-           LEFT JOIN workspace_members wm ON wm.workspace_id = w.id
-           WHERE w.owner_id = $1 OR wm.user_id = $1
-           ORDER BY w.created_at ASC`,
-          [userId]
-        )
-      : await query<WorkspaceRow>(`SELECT * FROM workspaces ORDER BY created_at ASC`)
+  async findAll(
+    userId?: string,
+    params: PaginationParams = { page: 1, limit: 20, offset: 0 }
+  ): Promise<{ items: WorkspaceDto[]; total: number }> {
+    const conditions: string[] = []
+    const values: unknown[] = []
 
-    return hydrateWorkspacesBatch(res.rows, userId)
+    if (userId) {
+      values.push(userId)
+      conditions.push(`(w.owner_id = $${values.length} OR wm.user_id = $${values.length})`)
+    }
+
+    if (params.search) {
+      values.push(`%${params.search}%`)
+      const p = `$${values.length}`
+      conditions.push(`(w.name ILIKE ${p} OR w.description ILIKE ${p} OR w.slug ILIKE ${p})`)
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+    const joinClause = userId ? 'LEFT JOIN workspace_members wm ON wm.workspace_id = w.id' : ''
+
+    const countRes = await query<{ total: number }>(
+      `SELECT COUNT(DISTINCT w.id)::int AS total
+       FROM workspaces w
+       ${joinClause}
+       ${whereClause}`,
+      values
+    )
+
+    const total = Number(countRes.rows[0]?.total || 0)
+    if (total === 0) {
+      return { items: [], total: 0 }
+    }
+
+    const limitIdx = values.length + 1
+    const offsetIdx = values.length + 2
+    const rowsRes = await query<WorkspaceRow>(
+      `SELECT DISTINCT w.*
+       FROM workspaces w
+       ${joinClause}
+       ${whereClause}
+       ORDER BY w.created_at ASC
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...values, params.limit, params.offset]
+    )
+
+    const items = await hydrateWorkspacesBatch(rowsRes.rows, userId)
+    return { items, total }
   },
 
   async findById(workspaceId: string, userId?: string): Promise<WorkspaceDto | null> {
@@ -223,7 +246,8 @@ export const WorkspaceModel = {
 
   async update(
     workspaceId: string,
-    input: UpdateWorkspaceInput
+    input: UpdateWorkspaceInput,
+    userId?: string
   ): Promise<WorkspaceDto | null> {
     const updated = await query<WorkspaceRow>(
       `UPDATE workspaces
@@ -236,7 +260,7 @@ export const WorkspaceModel = {
       [workspaceId, input.name ?? null, input.description ?? null, input.plan ?? null]
     )
     if (!updated.rows[0]) return null
-    const hydrated = await hydrateWorkspacesBatch([updated.rows[0]])
+    const hydrated = await hydrateWorkspacesBatch([updated.rows[0]], userId)
     return hydrated[0] || null
   },
 
@@ -248,7 +272,36 @@ export const WorkspaceModel = {
     return Boolean(res.rows[0])
   },
 
-  async getMembers(workspaceId: string): Promise<WorkspaceMemberDto[]> {
+  async getMembers(
+    workspaceId: string,
+    params: PaginationParams = { page: 1, limit: 20, offset: 0 }
+  ): Promise<{ items: WorkspaceMemberDto[]; total: number }> {
+    const values: unknown[] = [workspaceId]
+    const conditions: string[] = ['wm.workspace_id = $1']
+
+    if (params.search) {
+      values.push(`%${params.search}%`)
+      const p = `$${values.length}`
+      conditions.push(`(up.name ILIKE ${p} OR up.email ILIKE ${p} OR wm.workspace_role ILIKE ${p})`)
+    }
+
+    const whereClause = `WHERE ${conditions.join(' AND ')}`
+
+    const countRes = await query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total
+       FROM workspace_members wm
+       LEFT JOIN user_profiles up ON up.id = wm.user_id
+       ${whereClause}`,
+      values
+    )
+
+    const total = Number(countRes.rows[0]?.total || 0)
+    if (total === 0) {
+      return { items: [], total: 0 }
+    }
+
+    const limitIdx = values.length + 1
+    const offsetIdx = values.length + 2
     const res = await query<{
       userId: string
       name: string | null
@@ -262,11 +315,13 @@ export const WorkspaceModel = {
               wm.workspace_role AS "workspaceRole", wm.joined_at AS "joinedAt", wm.status
        FROM workspace_members wm
        LEFT JOIN user_profiles up ON up.id = wm.user_id
-       WHERE wm.workspace_id = $1
-       ORDER BY wm.joined_at ASC`,
-      [workspaceId]
+       ${whereClause}
+       ORDER BY wm.joined_at ASC
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...values, params.limit, params.offset]
     )
-    return res.rows.map((r) => ({
+
+    const items = res.rows.map((r) => ({
       userId: r.userId,
       name: r.name || r.userId,
       email: r.email || '',
@@ -275,6 +330,8 @@ export const WorkspaceModel = {
       joinedAt: r.joinedAt,
       status: r.status,
     }))
+
+    return { items, total }
   },
 
   async upsertMember(

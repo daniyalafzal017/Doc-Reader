@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { mockDb } from '../data/mockDb'
+import { queryClient } from '../config/queryClient'
 
 export type AuthPortal = 'user' | 'admin'
 
@@ -20,7 +20,7 @@ interface AuthState {
   user: UserProfile | null
   activePortal: AuthPortal
   isAuthenticated: boolean
-  setAuth: (token: string, user: UserProfile, portal?: AuthPortal) => void
+  setAuth: (token: string | null, user: UserProfile, portal?: AuthPortal) => void
   setActivePortal: (portal: AuthPortal) => void
   logout: () => void
 }
@@ -31,24 +31,23 @@ const getInitialState = (): {
   token: string | null
   user: UserProfile | null
   activePortal: AuthPortal
+  isAuthenticated: boolean
 } => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
-      if (parsed.user?.id && mockDb.getUserById(parsed.user.id)) {
-        mockDb.setCurrentUser(parsed.user.id)
-      }
       return {
         token: parsed.token ?? null,
         user: parsed.user ?? null,
         activePortal: parsed.activePortal === 'admin' ? 'admin' : 'user',
+        isAuthenticated: Boolean(parsed.token || parsed.user),
       }
     }
   } catch {
     // ignore
   }
-  return { token: null, user: null, activePortal: 'user' }
+  return { token: null, user: null, activePortal: 'user', isAuthenticated: false }
 }
 
 const initial = getInitialState()
@@ -57,22 +56,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   token: initial.token,
   user: initial.user,
   activePortal: initial.activePortal,
-  isAuthenticated: Boolean(initial.token),
+  isAuthenticated: initial.isAuthenticated,
 
   setAuth: (token, user, portal = 'user') => {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({ token, user, activePortal: portal })
     )
-    if (user.id && mockDb.getUserById(user.id)) {
-      mockDb.setCurrentUser(user.id)
-    }
     set({ token, user, activePortal: portal, isAuthenticated: true })
   },
 
   setActivePortal: (portal) => {
     const { token, user } = get()
-    if (token && user) {
+    if (user) {
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({ token, user, activePortal: portal })
@@ -85,6 +81,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     localStorage.removeItem(STORAGE_KEY)
     localStorage.removeItem('intelli_user_auth')
     localStorage.removeItem('intelli_admin_auth')
+    queryClient.clear()
     set({
       token: null,
       user: null,

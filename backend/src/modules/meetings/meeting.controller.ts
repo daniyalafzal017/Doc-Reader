@@ -1,13 +1,15 @@
 import type { Request, Response } from 'express'
 import { MeetingService } from './meeting.service.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
+import { parsePagination } from '../../utils/pagination.js'
 import type { CreateMeetingInput } from './meeting.types.js'
 
 export const MeetingController = {
   list: asyncHandler(async (req: Request, res: Response) => {
     const workspaceId =
       typeof req.query.workspaceId === 'string' ? req.query.workspaceId : 'ws-1'
-    res.json(await MeetingService.list(workspaceId))
+    const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
+    res.json(await MeetingService.list(workspaceId, pagination))
   }),
 
   create: asyncHandler(async (req: Request, res: Response) => {

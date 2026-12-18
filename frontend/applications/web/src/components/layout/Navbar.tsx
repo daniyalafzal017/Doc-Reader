@@ -1,8 +1,10 @@
-import type { FC } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useState, useRef, type FC, type FormEvent, type ChangeEvent } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   ThemeToggle,
   ThemeButton,
+  ThemeInput,
   ThemeAvatar,
   Tooltip,
   Breadcrumb,
@@ -12,11 +14,24 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
   BreadcrumbMenu,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+  Switch,
   type BreadcrumbMenuOption,
-} from "@packages/library";
-import { useUIStore } from "../../store/useUIStore";
-import { useAuthStore } from "../../store/useAuthStore";
-import { WORKSPACES, getOnlyMeFolder, mockDb } from "../../data/workspaces";
+} from '@packages/library'
+import { useUIStore } from '../../store/useUIStore'
+import { useAuthStore } from '../../store/useAuthStore'
+import {
+  useWorkspaceFolders,
+  useWorkspaces,
+} from '../../features/workspace/hooks/useWorkspace'
+import { workspaceService } from '../../features/workspace/services/workspaceService'
+import { folderService } from '../../features/folders/services/folderService'
+import { queryKeys } from '../../config/queryKeys'
 import {
   Search,
   Plus,
@@ -34,79 +49,93 @@ import {
   Video,
   Briefcase,
   Lock,
-} from "lucide-react";
+} from 'lucide-react'
 
 interface NavbarProps {
-  onOpenUpload?: () => void;
-  onOpenCreateSpace?: () => void;
+  onOpenUpload?: () => void
+  onOpenCreateSpace?: () => void
 }
 
 const SECONDARY_ROUTES: Record<
   string,
   { label: string; icon: React.ReactNode }
 > = {
-  "/storage": {
-    label: "Storage Usage",
+  '/storage': {
+    label: 'Storage Usage',
     icon: <HardDrive className="h-3.5 w-3.5" />,
   },
-  "/trash": {
-    label: "Trash",
+  '/trash': {
+    label: 'Trash',
     icon: <Trash2 className="h-3.5 w-3.5" />,
   },
-  "/settings": {
-    label: "Settings",
+  '/settings': {
+    label: 'Settings',
     icon: <Settings className="h-3.5 w-3.5" />,
   },
-  "/meetings": {
-    label: "Meetings",
+  '/meetings': {
+    label: 'Meetings',
     icon: <Video className="h-3.5 w-3.5" />,
   },
-  "/manage-workspaces": {
-    label: "Manage Workspaces",
+  '/manage-workspaces': {
+    label: 'Manage Workspaces',
     icon: <Briefcase className="h-3.5 w-3.5" />,
   },
-};
+}
 
 export const Navbar: FC<NavbarProps> = ({
   onOpenUpload,
   onOpenCreateSpace,
 }) => {
-  const { theme, toggleTheme, isSidebarCollapsed, toggleSidebar } =
-    useUIStore();
-  const location = useLocation();
-  const navigate = useNavigate();
+  const { theme, toggleTheme, isSidebarCollapsed, toggleSidebar } = useUIStore()
+  const { user, setActivePortal } = useAuthStore()
+  const { workspaces } = useWorkspaces({ page: 1, limit: 25 })
+  const queryClient = useQueryClient()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Match /workspaces/:workspaceId(/folders/:folderId)?
+  const [showNewFolderDialog, setShowNewFolderDialog] = useState(false)
+  const [folderName, setFolderName] = useState('')
+  const [folderDescription, setFolderDescription] = useState('')
+  const [folderPrivate, setFolderPrivate] = useState(false)
+  const [isCreatingFolder, setIsCreatingFolder] = useState(false)
+  const [isUploading, setIsUploading] = useState(false)
+
   const wsMatch = location.pathname.match(
-    /^\/workspaces\/([^/]+)(?:\/folders\/([^/]+))?/,
-  );
-  const routeWorkspaceId = wsMatch ? wsMatch[1] : null;
-  const routeFolderId = wsMatch ? wsMatch[2] : null;
-
-  const { user, setActivePortal } = useAuthStore();
-  const userWorkspaces = user?.id ? mockDb.getWorkspacesByUserId(user.id) : [];
-  const effectiveWorkspaces = userWorkspaces.length > 0 ? userWorkspaces : WORKSPACES;
+    /^\/workspaces\/([^/]+)(?:\/folders\/([^/]+))?/
+  )
+  const routeWorkspaceId = wsMatch ? wsMatch[1] : null
+  const routeFolderId = wsMatch ? wsMatch[2] : null
 
   const currentWorkspace =
-    effectiveWorkspaces.find((ws) => ws.id === routeWorkspaceId) || effectiveWorkspaces[0];
+    workspaces.find((ws) => ws.id === routeWorkspaceId) || workspaces[0]
 
-  const currentFolder = routeFolderId
-    ? currentWorkspace.folders.find((f) => f.id === routeFolderId)
-    : undefined;
+  const { folders: currentWorkspaceFolders } = useWorkspaceFolders(
+    currentWorkspace?.id,
+    { page: 1, limit: 50 },
+    Boolean(currentWorkspace?.id)
+  )
 
-  // Workspace options for clickable breadcrumb menu
-  const workspaceOptions: BreadcrumbMenuOption[] = effectiveWorkspaces.map((ws) => {
+  const currentFolder =
+    currentWorkspace && routeFolderId
+      ? currentWorkspaceFolders.find((f) => f.id === routeFolderId)
+      : currentWorkspace
+        ? currentWorkspaceFolders.find((f) => f.id === currentWorkspace.defaultFolderId) ||
+          currentWorkspaceFolders[0]
+        : undefined
+
+  const workspaceOptions: BreadcrumbMenuOption[] = workspaces.map((ws) => {
     const WsIcon =
       ws.iconName === 'Sparkles'
         ? Sparkles
         : ws.iconName === 'ShieldCheck'
-        ? ShieldCheck
-        : Layers
+          ? ShieldCheck
+          : Layers
 
     return {
       label: ws.name,
       value: ws.id,
-      badge: `${ws.folders.length} folders`,
+      badge: `${ws.foldersCount} folders`,
       icon: (
         <div
           className={`h-4 w-4 rounded flex items-center justify-center text-white shrink-0 ${ws.color.gradient}`}
@@ -115,42 +144,95 @@ export const Navbar: FC<NavbarProps> = ({
         </div>
       ),
     }
-  });
+  })
 
-  // Sibling folder options for clickable folder breadcrumb menu
-  const folderOptions: BreadcrumbMenuOption[] = currentWorkspace.folders.map(
-    (f) => ({
-      label: f.name,
-      value: f.id,
-      badge: `${f.filesCount} files`,
-      icon: f.isPrivate ? (
-        <Lock className="h-3.5 w-3.5" />
-      ) : (
-        <Folder className="h-3.5 w-3.5" />
-      ),
-    }),
-  );
+  const folderOptions: BreadcrumbMenuOption[] = currentWorkspace
+    ? currentWorkspaceFolders.map((f) => ({
+        label: f.name,
+        value: f.id,
+        badge: `${f.filesCount} files`,
+        icon: f.isPrivate ? (
+          <Lock className="h-3.5 w-3.5" />
+        ) : (
+          <Folder className="h-3.5 w-3.5" />
+        ),
+      }))
+    : []
 
   const secondaryTabInfo = Object.entries(SECONDARY_ROUTES).find(([prefix]) =>
-    location.pathname.startsWith(prefix),
-  )?.[1];
+    location.pathname.startsWith(prefix)
+  )?.[1]
+
+  const handleCreateFolder = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!currentWorkspace || !folderName.trim()) return
+    setIsCreatingFolder(true)
+    try {
+      const created = await workspaceService.createFolder(currentWorkspace.id, {
+        name: folderName.trim(),
+        description: folderDescription.trim(),
+        isPrivate: folderPrivate,
+      })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.folders.byWorkspaceAll(currentWorkspace.id),
+      })
+      setShowNewFolderDialog(false)
+      setFolderName('')
+      setFolderDescription('')
+      setFolderPrivate(false)
+      navigate(`/workspaces/${currentWorkspace.id}/folders/${created.id}`)
+    } finally {
+      setIsCreatingFolder(false)
+    }
+  }
+
+  const handleUploadSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !currentWorkspace || !currentFolder) return
+    setIsUploading(true)
+    try {
+      await folderService.uploadFile(currentFolder.id, {
+        workspaceId: currentWorkspace.id,
+        file,
+      })
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.folders.detail(currentFolder.id),
+      })
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.folders.docsAll(currentFolder.id),
+      })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+      navigate(`/workspaces/${currentWorkspace.id}/folders/${currentFolder.id}`)
+    } finally {
+      setIsUploading(false)
+    }
+  }
 
   return (
     <header className="h-16 shrink-0 border-b border-border bg-background px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
-      {/* Left: Sidebar Toggle Button + Reusable Clickable Breadcrumb */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        className="hidden"
+        onChange={(e) => void handleUploadSelected(e)}
+      />
+
+      {/* Left: Sidebar Toggle Button + Breadcrumb */}
       <div className="flex items-center gap-3 min-w-0">
-        {/* Toggle Button for Desktop & Mobile */}
         <Tooltip
-          content={isSidebarCollapsed ? "Open Sidebar" : "Collapse Sidebar"}
+          content={isSidebarCollapsed ? 'Open Sidebar' : 'Collapse Sidebar'}
         >
           <button
             onClick={toggleSidebar}
             className="h-9 w-9 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-all shrink-0"
-            title={isSidebarCollapsed ? "Open Sidebar" : "Collapse Sidebar"}
+            title={isSidebarCollapsed ? 'Open Sidebar' : 'Collapse Sidebar'}
           >
             <PanelLeftClose
               className={`h-4 w-4 transition-transform duration-200 ${
-                isSidebarCollapsed ? "rotate-180" : ""
+                isSidebarCollapsed ? 'rotate-180' : ''
               }`}
             />
           </button>
@@ -158,114 +240,110 @@ export const Navbar: FC<NavbarProps> = ({
 
         <span className="h-5 w-px bg-border/60 shrink-0" />
 
-        {/* Clickable Breadcrumbs with Interactive Menus */}
-        <Breadcrumb className="min-w-0">
-          <BreadcrumbList className="flex-nowrap">
-            {/* Root item: Workspaces */}
-            <BreadcrumbItem className="hidden sm:inline-flex">
-              <BreadcrumbLink
-                onClick={() =>
-                  navigate(
-                    `/workspaces/${currentWorkspace.id}/folders/${getOnlyMeFolder(currentWorkspace).id}`,
+        {currentWorkspace ? (
+          <Breadcrumb className="min-w-0">
+            <BreadcrumbList className="flex-nowrap">
+              <BreadcrumbItem className="hidden sm:inline-flex">
+                <BreadcrumbLink
+                  onClick={() => navigate('/manage-workspaces')}
+                >
+                  Workspaces
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+
+              <BreadcrumbSeparator className="hidden sm:inline-flex" />
+
+              <BreadcrumbItem>
+                {(() => {
+                  const CurrentWsIcon =
+                    currentWorkspace.iconName === 'Sparkles'
+                      ? Sparkles
+                      : currentWorkspace.iconName === 'ShieldCheck'
+                        ? ShieldCheck
+                        : Layers
+
+                  return (
+                    <BreadcrumbMenu
+                      label={currentWorkspace.name}
+                      icon={
+                        <div
+                          className={`h-4 w-4 rounded flex items-center justify-center text-white shrink-0 shadow-xs ${currentWorkspace.color.gradient}`}
+                        >
+                          <CurrentWsIcon className="h-2.5 w-2.5 stroke-[2.2]" />
+                        </div>
+                      }
+                      options={workspaceOptions}
+                      activeValue={currentWorkspace.id}
+                      onSelect={(opt) => {
+                        const ws =
+                          workspaces.find((w) => w.id === opt.value) ||
+                          currentWorkspace
+                        if (ws.defaultFolderId) {
+                          navigate(`/workspaces/${ws.id}/folders/${ws.defaultFolderId}`)
+                        } else {
+                          navigate(`/workspaces/${ws.id}/overview`)
+                        }
+                      }}
+                      onClickLabel={() =>
+                        navigate(`/workspaces/${currentWorkspace.id}/overview`)
+                      }
+                    />
                   )
-                }
-              >
-                Workspaces
-              </BreadcrumbLink>
-            </BreadcrumbItem>
+                })()}
+              </BreadcrumbItem>
 
-            <BreadcrumbSeparator className="hidden sm:inline-flex" />
+              {routeFolderId && currentFolder && (
+                <>
+                  <BreadcrumbSeparator />
+                  <BreadcrumbItem>
+                    <BreadcrumbMenu
+                      label={currentFolder.name}
+                      icon={
+                        currentFolder.isPrivate ? (
+                          <Lock className="h-3.5 w-3.5" />
+                        ) : (
+                          <Folder className="h-3.5 w-3.5" />
+                        )
+                      }
+                      options={folderOptions}
+                      activeValue={currentFolder.id}
+                      onSelect={(opt) =>
+                        navigate(
+                          `/workspaces/${currentWorkspace.id}/folders/${opt.value}`
+                        )
+                      }
+                      onClickLabel={() =>
+                        navigate(
+                          `/workspaces/${currentWorkspace.id}/folders/${currentFolder.id}`
+                        )
+                      }
+                    />
+                  </BreadcrumbItem>
+                </>
+              )}
 
-            {/* Workspace item with clickable menu to switch workspaces */}
-            <BreadcrumbItem>
-              {(() => {
-                const CurrentWsIcon =
-                  currentWorkspace.iconName === 'Sparkles'
-                    ? Sparkles
-                    : currentWorkspace.iconName === 'ShieldCheck'
-                    ? ShieldCheck
-                    : Layers;
-
-                return (
-                  <BreadcrumbMenu
-                    label={currentWorkspace.name}
-                    icon={
-                      <div
-                        className={`h-4 w-4 rounded flex items-center justify-center text-white shrink-0 shadow-xs ${currentWorkspace.color.gradient}`}
-                      >
-                        <CurrentWsIcon className="h-2.5 w-2.5 stroke-[2.2]" />
-                      </div>
-                    }
-                    options={workspaceOptions}
-                    activeValue={currentWorkspace.id}
-                    onSelect={(opt) => {
-                      const ws =
-                        WORKSPACES.find((w) => w.id === opt.value) ||
-                        currentWorkspace;
-                      navigate(
-                        `/workspaces/${ws.id}/folders/${getOnlyMeFolder(ws).id}`,
-                      );
-                    }}
-                    onClickLabel={() =>
-                      navigate(
-                        `/workspaces/${currentWorkspace.id}/folders/${getOnlyMeFolder(currentWorkspace).id}`,
-                      )
-                    }
-                  />
-                );
-              })()}
-            </BreadcrumbItem>
-
-            {/* Folder level (if active route has folder) */}
-            {currentFolder && (
-              <>
-                <BreadcrumbSeparator />
-                <BreadcrumbItem>
-                  <BreadcrumbMenu
-                    label={currentFolder.name}
-                    icon={
-                      currentFolder.isPrivate ? (
-                        <Lock className="h-3.5 w-3.5" />
-                      ) : (
-                        <Folder className="h-3.5 w-3.5" />
-                      )
-                    }
-                    options={folderOptions}
-                    activeValue={currentFolder.id}
-                    onSelect={(opt) =>
-                      navigate(
-                        `/workspaces/${currentWorkspace.id}/folders/${opt.value}`,
-                      )
-                    }
-                    onClickLabel={() =>
-                      navigate(
-                        `/workspaces/${currentWorkspace.id}/folders/${currentFolder.id}`,
-                      )
-                    }
-                  />
-                </BreadcrumbItem>
-              </>
-            )}
-
-            {/* Bottom tabs level (Storage, Trash, Settings, Meeting) */}
-            {secondaryTabInfo && (
-              <>
-                <BreadcrumbSeparator />
-                <BreadcrumbItem>
-                  <BreadcrumbPage className="flex items-center gap-1.5">
-                    {secondaryTabInfo.icon}
-                    <span>{secondaryTabInfo.label}</span>
-                  </BreadcrumbPage>
-                </BreadcrumbItem>
-              </>
-            )}
-          </BreadcrumbList>
-        </Breadcrumb>
+              {secondaryTabInfo && (
+                <>
+                  <BreadcrumbSeparator />
+                  <BreadcrumbItem>
+                    <BreadcrumbPage className="flex items-center gap-1.5">
+                      {secondaryTabInfo.icon}
+                      <span>{secondaryTabInfo.label}</span>
+                    </BreadcrumbPage>
+                  </BreadcrumbItem>
+                </>
+              )}
+            </BreadcrumbList>
+          </Breadcrumb>
+        ) : (
+          <span className="text-xs font-semibold text-muted-foreground">
+            {secondaryTabInfo?.label || 'Workspaces'}
+          </span>
+        )}
       </div>
 
-      {/* Middle / Right Controls */}
+      {/* Right Controls */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        {/* Global Search Bar */}
         <div className="relative w-36 sm:w-56 lg:w-72">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input
@@ -278,42 +356,40 @@ export const Navbar: FC<NavbarProps> = ({
           </kbd>
         </div>
 
-        {/* Quick Action: New Folder / Space */}
         <ThemeButton
           variant="primary"
           size="sm"
           className="hidden md:inline-flex text-xs h-9"
           leftIcon={<Plus className="h-3.5 w-3.5" />}
-          onClick={
-            onOpenCreateSpace || (() => alert("Create New Folder prompt"))
-          }
+          disabled={!currentWorkspace}
+          onClick={onOpenCreateSpace || (() => setShowNewFolderDialog(true))}
         >
           New Folder
         </ThemeButton>
 
-        {/* Quick Action: Upload */}
         <ThemeButton
           variant="outline"
           size="sm"
           className="hidden sm:inline-flex text-xs h-9"
           leftIcon={<UploadCloud className="h-3.5 w-3.5" />}
-          onClick={onOpenUpload || (() => alert("Upload File prompt"))}
+          isLoading={isUploading}
+          disabled={!currentFolder}
+          onClick={onOpenUpload || (() => fileInputRef.current?.click())}
         >
           Upload
         </ThemeButton>
 
         <div className="h-5 w-px bg-border/60 hidden sm:block" />
 
-        {/* Admin Console Switch (visible to admin / superadmin users) */}
-        {(user?.role === "admin" || user?.role === "superadmin") && (
+        {(user?.role === 'admin' || user?.role === 'superadmin') && (
           <ThemeButton
             variant="outline"
             size="sm"
             className="text-xs h-9"
             leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
             onClick={() => {
-              setActivePortal("admin");
-              navigate("/admin");
+              setActivePortal('admin')
+              navigate('/admin')
             }}
           >
             <span className="hidden sm:inline">Admin Console</span>
@@ -321,31 +397,89 @@ export const Navbar: FC<NavbarProps> = ({
           </ThemeButton>
         )}
 
-        {/* Notification Bell */}
         <button
-          onClick={() =>
-            alert("All workspace systems operational. No unread alerts.")
-          }
+          onClick={() => navigate('/settings')}
           className="h-9 w-9 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors relative"
-          title="Notifications"
+          title="Settings & Alerts"
         >
           <Bell className="h-4 w-4" />
-          <span className="absolute top-2 right-2 h-1.5 w-1.5 rounded-full bg-primary" />
         </button>
 
-        {/* Theme Toggle */}
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
 
-        {/* User Profile Avatar */}
         <ThemeAvatar
           src={user?.avatar}
-          name={user?.name || "User"}
+          name={user?.name || 'User'}
           size="sm"
           className="cursor-pointer hover:ring-2 hover:ring-primary/50 transition-all ml-0.5"
-          onClick={() => navigate("/settings")}
-          title={`${user?.name || "User"} • Click for Settings`}
+          onClick={() => navigate('/settings')}
+          title={`${user?.name || 'User'} • Click for Settings`}
         />
       </div>
+
+      <Dialog.Root
+        open={showNewFolderDialog}
+        onOpenChange={setShowNewFolderDialog}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay />
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Create Folder</DialogTitle>
+              <DialogDescription>
+                Add a new folder to {currentWorkspace?.name || 'workspace'}.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleCreateFolder} className="space-y-4">
+              <ThemeInput
+                label="Folder Name"
+                placeholder="e.g. Architecture Docs"
+                value={folderName}
+                onChange={(e) => setFolderName(e.target.value)}
+                required
+              />
+              <ThemeInput
+                label="Description"
+                placeholder="Folder description"
+                value={folderDescription}
+                onChange={(e) => setFolderDescription(e.target.value)}
+              />
+              <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 p-3">
+                <div>
+                  <div className="text-xs font-semibold text-foreground">
+                    Private Folder
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Restrict access to invited folder members
+                  </div>
+                </div>
+                <Switch
+                  checked={folderPrivate}
+                  onCheckedChange={setFolderPrivate}
+                />
+              </div>
+              <DialogFooter>
+                <ThemeButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowNewFolderDialog(false)}
+                >
+                  Cancel
+                </ThemeButton>
+                <ThemeButton
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  isLoading={isCreatingFolder}
+                >
+                  Create Folder
+                </ThemeButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog.Portal>
+      </Dialog.Root>
     </header>
-  );
-};
+  )
+}

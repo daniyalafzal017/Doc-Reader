@@ -1,159 +1,119 @@
-/**
- * Unified API Client with network fallback to Mock Database (mockDb.ts)
- * Enables seamless offline and prototype frontend development while hitting
- * live API endpoints whenever the backend service is reachable.
- */
-import { env } from "../config/env";
-import { mockDb } from "../data/mockDb";
-
-export interface ApiResponse<T = any> {
-  data: T;
-  status: number;
-  message?: string;
-}
+import { env } from '../config/env'
 
 class ApiClient {
-  private baseUrl: string = (env.apiUrl || "http://localhost:8000").replace(/\/+$/, "");
+  private baseUrl: string = (env.apiUrl || 'http://localhost:8000').replace(/\/+$/, '')
 
   private buildUrl(endpoint: string): string {
-    const cleanBase = this.baseUrl.endsWith("/api") && endpoint.startsWith("/api")
-      ? this.baseUrl.slice(0, -4)
-      : this.baseUrl;
-    return `${cleanBase}${endpoint}`;
+    const cleanBase =
+      this.baseUrl.endsWith('/api') && endpoint.startsWith('/api')
+        ? this.baseUrl.slice(0, -4)
+        : this.baseUrl
+    return `${cleanBase}${endpoint}`
   }
 
-  private getAuthHeaders(): HeadersInit {
-    let token =
-      localStorage.getItem("auth_token") ||
-      sessionStorage.getItem("auth_token");
-
-    if (!token) {
-      try {
-        const rawAuth = localStorage.getItem("intelli_auth");
-        if (rawAuth) {
-          const parsed = JSON.parse(rawAuth) as { token?: string | null };
-          if (parsed?.token) token = parsed.token;
-        }
-      } catch {
-        // ignore malformed storage
+  private getToken(): string | null {
+    try {
+      const rawAuth = localStorage.getItem('intelli_auth')
+      if (rawAuth) {
+        const parsed = JSON.parse(rawAuth) as { token?: string | null }
+        if (parsed?.token) return parsed.token
       }
+    } catch {
+      // ignore malformed storage
     }
+    return (
+      localStorage.getItem('auth_token') ||
+      sessionStorage.getItem('auth_token') ||
+      null
+    )
+  }
 
+  private getHeaders(includeJsonContentType = true): HeadersInit {
+    const token = this.getToken()
     return {
-      "Content-Type": "application/json",
-      Accept: "application/json",
+      Accept: 'application/json',
+      ...(includeJsonContentType ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
+    }
   }
 
-  /**
-   * Simulated delay for local mock fallbacks (creates realistic UI loading states)
-   */
-  private async simulateNetworkDelay(ms: number = 250): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
-  async get<T>(
-    endpoint: string,
-    mockFallback?: () => T | Promise<T>,
-  ): Promise<T> {
+  private async handleResponse<T>(response: Response): Promise<T> {
+    const text = await response.text()
+    let data: unknown = null
     try {
-      const response = await fetch(this.buildUrl(endpoint), {
-        method: "GET",
-        headers: this.getAuthHeaders(),
-      });
-      if (response.ok) {
-        return (await response.json()) as T;
-      }
+      data = text ? JSON.parse(text) : {}
     } catch {
-      // Backend not running / offline - fallback to mock logic
+      data = { message: text }
     }
 
-    if (mockFallback) {
-      await this.simulateNetworkDelay();
-      return await mockFallback();
+    if (!response.ok) {
+      const errObj = data as { error?: string; message?: string } | null
+      throw new Error(
+        errObj?.error || errObj?.message || `Request failed (HTTP ${response.status})`
+      )
     }
 
-    throw new Error(`API GET request failed for ${endpoint}`);
+    return data as T
   }
 
-  async post<T, B = any>(
-    endpoint: string,
-    body: B,
-    mockFallback?: (payload: B) => T | Promise<T>,
-  ): Promise<T> {
-    try {
-      const response = await fetch(this.buildUrl(endpoint), {
-        method: "POST",
-        headers: this.getAuthHeaders(),
-        body: JSON.stringify(body),
-      });
-      if (response.ok) {
-        return (await response.json()) as T;
-      }
-    } catch {
-      // Backend not running / offline - fallback to mock logic
-    }
-
-    if (mockFallback) {
-      await this.simulateNetworkDelay();
-      return await mockFallback(body);
-    }
-
-    throw new Error(`API POST request failed for ${endpoint}`);
+  async get<T>(endpoint: string): Promise<T> {
+    const response = await fetch(this.buildUrl(endpoint), {
+      method: 'GET',
+      credentials: 'include',
+      headers: this.getHeaders(false),
+    })
+    return this.handleResponse<T>(response)
   }
 
-  async put<T, B = any>(
-    endpoint: string,
-    body: B,
-    mockFallback?: (payload: B) => T | Promise<T>,
-  ): Promise<T> {
-    try {
-      const response = await fetch(this.buildUrl(endpoint), {
-        method: "PUT",
-        headers: this.getAuthHeaders(),
-        body: JSON.stringify(body),
-      });
-      if (response.ok) {
-        return (await response.json()) as T;
-      }
-    } catch {
-      // Backend not running / offline - fallback to mock logic
-    }
-
-    if (mockFallback) {
-      await this.simulateNetworkDelay();
-      return await mockFallback(body);
-    }
-
-    throw new Error(`API PUT request failed for ${endpoint}`);
+  async post<T, B = unknown>(endpoint: string, body: B): Promise<T> {
+    const response = await fetch(this.buildUrl(endpoint), {
+      method: 'POST',
+      credentials: 'include',
+      headers: this.getHeaders(true),
+      body: JSON.stringify(body),
+    })
+    return this.handleResponse<T>(response)
   }
 
-  async delete<T>(
-    endpoint: string,
-    mockFallback?: () => T | Promise<T>,
-  ): Promise<T> {
-    try {
-      const response = await fetch(this.buildUrl(endpoint), {
-        method: "DELETE",
-        headers: this.getAuthHeaders(),
-      });
-      if (response.ok) {
-        return (await response.json()) as T;
-      }
-    } catch {
-      // Backend not running / offline - fallback to mock logic
-    }
+  async put<T, B = unknown>(endpoint: string, body: B): Promise<T> {
+    const response = await fetch(this.buildUrl(endpoint), {
+      method: 'PUT',
+      credentials: 'include',
+      headers: this.getHeaders(true),
+      body: JSON.stringify(body),
+    })
+    return this.handleResponse<T>(response)
+  }
 
-    if (mockFallback) {
-      await this.simulateNetworkDelay();
-      return await mockFallback();
-    }
+  async patch<T, B = unknown>(endpoint: string, body: B): Promise<T> {
+    const response = await fetch(this.buildUrl(endpoint), {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: this.getHeaders(true),
+      body: JSON.stringify(body),
+    })
+    return this.handleResponse<T>(response)
+  }
 
-    throw new Error(`API DELETE request failed for ${endpoint}`);
+  async delete<T>(endpoint: string): Promise<T> {
+    const response = await fetch(this.buildUrl(endpoint), {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: this.getHeaders(false),
+    })
+    return this.handleResponse<T>(response)
+  }
+
+  async postFormData<T>(endpoint: string, formData: FormData): Promise<T> {
+    const response = await fetch(this.buildUrl(endpoint), {
+      method: 'POST',
+      credentials: 'include',
+      headers: this.getHeaders(false),
+      body: formData,
+    })
+    return this.handleResponse<T>(response)
   }
 }
 
-export const apiClient = new ApiClient();
-export { mockDb };
-export default apiClient;
+export const apiClient = new ApiClient()
+export default apiClient

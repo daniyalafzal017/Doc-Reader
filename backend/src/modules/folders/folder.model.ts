@@ -1,4 +1,5 @@
 import { query } from '../../config/database.js'
+import type { PaginationParams } from '../../shared/types/common.types.js'
 import { formatBytes } from '../../utils/formatBytes.js'
 import type {
   FolderDocumentSummaryDto,
@@ -58,117 +59,140 @@ function mapDocRow(d: DocWithAuthorRow): FolderDocumentSummaryDto {
   }
 }
 
+async function hydrateFoldersBatch(
+  rows: FolderRow[],
+  currentUserId?: string
+): Promise<FolderDto[]> {
+  if (rows.length === 0) return []
+  const folderIds = rows.map((f) => f.id)
+  const userIdParam = currentUserId ?? null
+
+  const [docCountsRes, memberStatsRes] = await Promise.all([
+    query<{ folder_id: string; count: number }>(
+      `SELECT folder_id, COUNT(*)::int AS count
+       FROM documents
+       WHERE folder_id = ANY($1::text[]) AND deleted_at IS NULL
+       GROUP BY folder_id`,
+      [folderIds]
+    ),
+    query<{ folder_id: string; members_count: number; current_user_role: string | null }>(
+      `SELECT fm.folder_id,
+              COUNT(*)::int AS members_count,
+              MAX(CASE WHEN fm.user_id = $2 THEN fm.role END) AS current_user_role
+       FROM folder_members fm
+       WHERE fm.folder_id = ANY($1::text[])
+       GROUP BY fm.folder_id`,
+      [folderIds, userIdParam]
+    ),
+  ])
+
+  const docCountByFolder = new Map<string, number>(
+    docCountsRes.rows.map((r) => [r.folder_id, Number(r.count || 0)])
+  )
+  const memberStatsByFolder = new Map<
+    string,
+    { membersCount: number; currentUserRole: string | null }
+  >(
+    memberStatsRes.rows.map((r) => [
+      r.folder_id,
+      {
+        membersCount: Number(r.members_count || 0),
+        currentUserRole: r.current_user_role || null,
+      },
+    ])
+  )
+
+  return rows.map((f) => {
+    const mStats = memberStatsByFolder.get(f.id)
+    return {
+      id: f.id,
+      workspaceId: f.workspace_id,
+      name: f.name,
+      description: f.description || '',
+      isPrivate: f.is_private,
+      createdAt: f.created_at,
+      updatedAt: f.updated_at,
+      filesCount: docCountByFolder.get(f.id) || 0,
+      membersCount: mStats?.membersCount || 0,
+      creator: {
+        id: f.creator_id || 'usr-1',
+        name: f.creator_name || 'Workspace Owner',
+        email: f.creator_email || '',
+        avatar: f.creator_avatar || '',
+      },
+      currentUserRole:
+        mStats?.currentUserRole || (f.creator_id === currentUserId ? 'creator' : null),
+    }
+  })
+}
+
 export const FolderModel = {
   async findByWorkspaceId(
     workspaceId: string,
-    currentUserId?: string
-  ): Promise<FolderDto[]> {
-    const foldersRes = await query<FolderRow>(
-      `SELECT * FROM folders
-       WHERE workspace_id = $1
-       ORDER BY is_private DESC, created_at ASC`,
-      [workspaceId]
-    )
+    currentUserId?: string,
+    params: PaginationParams = { page: 1, limit: 20, offset: 0 }
+  ): Promise<{ items: FolderDto[]; total: number }> {
+    const conditions: string[] = ['f.workspace_id = $1']
+    const values: unknown[] = [workspaceId]
 
-    if (foldersRes.rows.length === 0) return []
-    const folderIds = foldersRes.rows.map((f) => f.id)
-
-    const [membersRes, countsRes] = await Promise.all([
-      query<{
-        folder_id: string
-        user_id: string
-        role: string
-        added_at: string
-        name: string | null
-        email: string | null
-        avatar: string | null
-      }>(
-        `SELECT fm.folder_id, fm.user_id, fm.role, fm.added_at,
-                up.name, up.email, up.avatar
-         FROM folder_members fm
-         LEFT JOIN user_profiles up ON up.id = fm.user_id
-         WHERE fm.folder_id = ANY($1::text[])
-         ORDER BY fm.added_at ASC`,
-        [folderIds]
-      ),
-      query<{ folder_id: string; count: string }>(
-        `SELECT folder_id, COUNT(*)::text AS count
-         FROM documents
-         WHERE folder_id = ANY($1::text[]) AND deleted_at IS NULL
-         GROUP BY folder_id`,
-        [folderIds]
-      ),
-    ])
-
-    const countByFolder = new Map<string, number>(
-      countsRes.rows.map((c) => [c.folder_id, Number(c.count || 0)])
-    )
-    const membersByFolder = new Map<string, FolderMemberDto[]>()
-    for (const m of membersRes.rows) {
-      const list = membersByFolder.get(m.folder_id) || []
-      list.push({
-        userId: m.user_id,
-        name: m.name || m.user_id,
-        email: m.email || '',
-        avatar: m.avatar || '',
-        role: m.role,
-        addedAt: m.added_at,
-      })
-      membersByFolder.set(m.folder_id, list)
+    if (currentUserId) {
+      values.push(currentUserId)
+      const u = `$${values.length}`
+      conditions.push(
+        `(NOT f.is_private OR w.owner_id = ${u} OR EXISTS (SELECT 1 FROM folder_members fm WHERE fm.folder_id = f.id AND fm.user_id = ${u}))`
+      )
     }
 
-    return foldersRes.rows.map((f) => {
-      const members = membersByFolder.get(f.id) || []
-      const userMember = currentUserId
-        ? members.find((m) => m.userId === currentUserId)
-        : undefined
-      return {
-        id: f.id,
-        workspaceId: f.workspace_id,
-        name: f.name,
-        description: f.description || '',
-        isPrivate: f.is_private,
-        createdAt: f.created_at,
-        updatedAt: f.updated_at,
-        filesCount: countByFolder.get(f.id) || 0,
-        currentUserRole: userMember?.role || (f.creator_id === currentUserId ? 'creator' : null),
-        members,
-        content: [],
-      }
-    })
+    if (params.search) {
+      values.push(`%${params.search}%`)
+      const s = `$${values.length}`
+      conditions.push(`(f.name ILIKE ${s} OR f.description ILIKE ${s})`)
+    }
+
+    const whereClause = `WHERE ${conditions.join(' AND ')}`
+
+    const countRes = await query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total
+       FROM folders f
+       JOIN workspaces w ON w.id = f.workspace_id
+       ${whereClause}`,
+      values
+    )
+    const total = Number(countRes.rows[0]?.total || 0)
+    if (total === 0) {
+      return { items: [], total: 0 }
+    }
+
+    const limitIdx = values.length + 1
+    const offsetIdx = values.length + 2
+    const foldersRes = await query<FolderRow>(
+      `SELECT f.*, up.name AS creator_name, up.email AS creator_email, up.avatar AS creator_avatar
+       FROM folders f
+       JOIN workspaces w ON w.id = f.workspace_id
+       LEFT JOIN user_profiles up ON up.id = f.creator_id
+       ${whereClause}
+       ORDER BY f.is_private DESC, f.created_at ASC
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...values, params.limit, params.offset]
+    )
+
+    const items = await hydrateFoldersBatch(foldersRes.rows, currentUserId)
+    return { items, total }
   },
 
   async findById(folderId: string, currentUserId?: string): Promise<FolderDto | null> {
     const folderRes = await query<FolderRow>(
-      `SELECT * FROM folders WHERE id = $1 LIMIT 1`,
+      `SELECT f.*, up.name AS creator_name, up.email AS creator_email, up.avatar AS creator_avatar
+       FROM folders f
+       LEFT JOIN user_profiles up ON up.id = f.creator_id
+       WHERE f.id = $1 LIMIT 1`,
       [folderId]
     )
     const folder = folderRes.rows[0]
     if (!folder) return null
 
-    const [docs, members] = await Promise.all([
-      this.findDocuments(folderId),
-      this.findMembers(folderId),
-    ])
-
-    const userMember = currentUserId
-      ? members.find((m) => m.userId === currentUserId)
-      : undefined
-
-    return {
-      id: folder.id,
-      workspaceId: folder.workspace_id,
-      name: folder.name,
-      description: folder.description || '',
-      isPrivate: folder.is_private,
-      createdAt: folder.created_at,
-      updatedAt: folder.updated_at,
-      filesCount: docs.length,
-      currentUserRole:
-        userMember?.role || (folder.creator_id === currentUserId ? 'creator' : null),
-      members,
-      content: docs,
-    }
+    const hydrated = await hydrateFoldersBatch([folder], currentUserId)
+    return hydrated[0] || null
   },
 
   async findRawById(folderId: string): Promise<FolderRow | null> {
@@ -179,19 +203,73 @@ export const FolderModel = {
     return res.rows[0] || null
   },
 
-  async findDocuments(folderId: string): Promise<FolderDocumentSummaryDto[]> {
+  async findDocuments(
+    folderId: string,
+    params: PaginationParams = { page: 1, limit: 20, offset: 0 }
+  ): Promise<{ items: FolderDocumentSummaryDto[]; total: number }> {
+    const values: unknown[] = [folderId]
+    const conditions: string[] = ['d.folder_id = $1', 'd.deleted_at IS NULL']
+
+    if (params.search) {
+      values.push(`%${params.search}%`)
+      const s = `$${values.length}`
+      conditions.push(`(d.name ILIKE ${s} OR d.summary ILIKE ${s} OR d.extension ILIKE ${s})`)
+    }
+
+    const whereClause = `WHERE ${conditions.join(' AND ')}`
+
+    const countRes = await query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total FROM documents d ${whereClause}`,
+      values
+    )
+    const total = Number(countRes.rows[0]?.total || 0)
+    if (total === 0) {
+      return { items: [], total: 0 }
+    }
+
+    const limitIdx = values.length + 1
+    const offsetIdx = values.length + 2
     const docsRes = await query<DocWithAuthorRow>(
       `SELECT d.*, up.name AS author_name, up.email AS author_email, up.avatar AS author_avatar
        FROM documents d
        LEFT JOIN user_profiles up ON up.id = d.author_id
-       WHERE d.folder_id = $1 AND d.deleted_at IS NULL
-       ORDER BY d.created_at DESC`,
-      [folderId]
+       ${whereClause}
+       ORDER BY d.created_at DESC
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...values, params.limit, params.offset]
     )
-    return docsRes.rows.map(mapDocRow)
+    return { items: docsRes.rows.map(mapDocRow), total }
   },
 
-  async findMembers(folderId: string): Promise<FolderMemberDto[]> {
+  async findMembers(
+    folderId: string,
+    params: PaginationParams = { page: 1, limit: 20, offset: 0 }
+  ): Promise<{ items: FolderMemberDto[]; total: number }> {
+    const values: unknown[] = [folderId]
+    const conditions: string[] = ['fm.folder_id = $1']
+
+    if (params.search) {
+      values.push(`%${params.search}%`)
+      const s = `$${values.length}`
+      conditions.push(`(up.name ILIKE ${s} OR up.email ILIKE ${s} OR fm.role ILIKE ${s})`)
+    }
+
+    const whereClause = `WHERE ${conditions.join(' AND ')}`
+
+    const countRes = await query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total
+       FROM folder_members fm
+       LEFT JOIN user_profiles up ON up.id = fm.user_id
+       ${whereClause}`,
+      values
+    )
+    const total = Number(countRes.rows[0]?.total || 0)
+    if (total === 0) {
+      return { items: [], total: 0 }
+    }
+
+    const limitIdx = values.length + 1
+    const offsetIdx = values.length + 2
     const membersRes = await query<{
       user_id: string
       role: string
@@ -204,11 +282,13 @@ export const FolderModel = {
               up.name, up.email, up.avatar
        FROM folder_members fm
        LEFT JOIN user_profiles up ON up.id = fm.user_id
-       WHERE fm.folder_id = $1
-       ORDER BY fm.added_at ASC`,
-      [folderId]
+       ${whereClause}
+       ORDER BY fm.added_at ASC
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...values, params.limit, params.offset]
     )
-    return membersRes.rows.map((m) => ({
+
+    const items = membersRes.rows.map((m) => ({
       userId: m.user_id,
       name: m.name || m.user_id,
       email: m.email || '',
@@ -216,6 +296,8 @@ export const FolderModel = {
       role: m.role,
       addedAt: m.added_at,
     }))
+
+    return { items, total }
   },
 
   async getMemberRole(folderId: string, userId: string): Promise<string | null> {
@@ -295,9 +377,25 @@ export const FolderModel = {
        DO UPDATE SET role = EXCLUDED.role`,
       [folderId, userId, role]
     )
-    const members = await this.findMembers(folderId)
-    return (
-      members.find((m) => m.userId === userId) || {
+    const memberRes = await query<{
+      user_id: string
+      role: string
+      added_at: string
+      name: string | null
+      email: string | null
+      avatar: string | null
+    }>(
+      `SELECT fm.user_id, fm.role, fm.added_at,
+              up.name, up.email, up.avatar
+       FROM folder_members fm
+       LEFT JOIN user_profiles up ON up.id = fm.user_id
+       WHERE fm.folder_id = $1 AND fm.user_id = $2
+       LIMIT 1`,
+      [folderId, userId]
+    )
+    const m = memberRes.rows[0]
+    if (!m) {
+      return {
         userId,
         name: userId,
         email: '',
@@ -305,7 +403,15 @@ export const FolderModel = {
         role,
         addedAt: new Date().toISOString(),
       }
-    )
+    }
+    return {
+      userId: m.user_id,
+      name: m.name || m.user_id,
+      email: m.email || '',
+      avatar: m.avatar || '',
+      role: m.role,
+      addedAt: m.added_at,
+    }
   },
 
   async removeMember(folderId: string, userId: string): Promise<boolean> {

@@ -1,35 +1,32 @@
-import { apiClient, mockDb } from '../../../api/apiClient'
-import { API_ENDPOINTS } from '../../../api/endpoints'
-import type { MeetingSession, CreateMeetingPayload } from '../types'
+import { apiClient } from '../../../api/apiClient'
+import { API_ENDPOINTS, withPagination } from '../../../api/endpoints'
+import type { PaginatedResponse, PaginationQueryParams } from '../../../types/models'
+import type { MeetingSession } from '../types'
 
 export const meetingService = {
-  getMeetings: async (workspaceId: string): Promise<MeetingSession[]> => {
-    return apiClient.get<MeetingSession[]>(
-      API_ENDPOINTS.MEETINGS.LIST(workspaceId),
-      () => []
+  getMeetings: async (
+    workspaceId: string,
+    params?: PaginationQueryParams
+  ): Promise<PaginatedResponse<MeetingSession>> => {
+    return apiClient.get<PaginatedResponse<MeetingSession>>(
+      withPagination(API_ENDPOINTS.MEETINGS.LIST(workspaceId), params)
     )
   },
 
-  startLiveRoom: async (workspaceId: string): Promise<MeetingSession> => {
-    return apiClient.post<MeetingSession>(
+  startLiveRoom: async (
+    workspaceId: string,
+    title = 'Live Workspace Huddle'
+  ): Promise<MeetingSession> => {
+    return apiClient.post<MeetingSession, { workspaceId: string; title: string }>(
       API_ENDPOINTS.MEETINGS.CREATE,
-      { workspaceId, title: 'Live Workspace Huddle' },
-      () => {
-        const currentUser = mockDb.getCurrentUser()
-        return {
-          id: `meet-${Date.now()}`,
-          workspaceId,
-          title: 'Live Workspace Huddle',
-          roomUri: `intelli-meet/${workspaceId}`,
-          isLive: true,
-          host: {
-            id: currentUser.id,
-            name: currentUser.name,
-            avatar: currentUser.avatar,
-          },
-          participantsCount: 1,
-        }
-      }
+      { workspaceId, title }
+    )
+  },
+
+  endLiveRoom: async (meetingId: string): Promise<{ success: boolean }> => {
+    return apiClient.post<{ success: boolean }, Record<string, never>>(
+      API_ENDPOINTS.MEETINGS.END(meetingId),
+      {}
     )
   },
 }

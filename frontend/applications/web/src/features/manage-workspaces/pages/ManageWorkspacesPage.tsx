@@ -1,50 +1,90 @@
-import { useState, type FC } from 'react'
+import { useState, type FC, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Briefcase,
   Layers,
   Sparkles,
   ShieldCheck,
-  Crown,
-  Shield,
-  User,
   Folder,
   ArrowRight,
   LogOut,
   Trash2,
-  AlertTriangle,
-  Users,
-  HardDrive,
   CheckCircle2,
+  Plus,
+  Users,
+  Search,
 } from 'lucide-react'
 import {
   ThemeButton,
-  ThemeAvatarGroup,
+  ThemeInput,
   RoleBadge,
   DeleteConfirmationDialog,
   LeaveConfirmationDialog,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+  Spinner,
 } from '@packages/library'
 import { useManageWorkspaces } from '../hooks/useManageWorkspaces'
-import type { WorkspaceWithUserMeta, WorkspaceRole } from '../types'
+import { PaginationControls } from '../../../components/common/PaginationControls'
+import type { WorkspaceWithUserMeta } from '../types'
 
 export const ManageWorkspacesPage: FC = () => {
   const navigate = useNavigate()
+  const [page, setPage] = useState(1)
+  const [searchQuery, setSearchQuery] = useState('')
+
   const {
     workspaces,
+    pagination,
     isLoading,
+    isFetching,
+    createWorkspace,
+    isCreating,
     deleteWorkspace,
     isDeleting,
     leaveWorkspace,
     isLeaving,
     refetch,
-  } = useManageWorkspaces()
+  } = useManageWorkspaces({
+    page,
+    limit: 10,
+    search: searchQuery.trim() || undefined,
+  })
 
-  // State for deletion dialog
   const [deleteTarget, setDeleteTarget] = useState<WorkspaceWithUserMeta | null>(null)
-  // State for leave dialog
   const [leaveTarget, setLeaveTarget] = useState<WorkspaceWithUserMeta | null>(null)
-  // Status message notification
+  const [showCreateModal, setShowCreateModal] = useState(false)
+  const [wsName, setWsName] = useState('')
+  const [wsDescription, setWsDescription] = useState('')
+  const [wsPlan, setWsPlan] = useState('Pro Tenant')
+  const [createError, setCreateError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  const handleCreateWorkspace = async (e: FormEvent) => {
+    e.preventDefault()
+    setCreateError(null)
+    if (!wsName.trim()) {
+      setCreateError('Workspace name is required.')
+      return
+    }
+    try {
+      const created = await createWorkspace({
+        name: wsName.trim(),
+        description: wsDescription.trim(),
+        plan: wsPlan,
+      })
+      setShowCreateModal(false)
+      setWsName('')
+      setWsDescription('')
+      setStatusMessage({ type: 'success', text: `Created workspace "${created.name}".` })
+    } catch (err: unknown) {
+      setCreateError(err instanceof Error ? err.message : 'Failed to create workspace.')
+    }
+  }
 
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return
@@ -93,14 +133,35 @@ export const ManageWorkspacesPage: FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative w-full sm:w-56">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Search workspaces..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value)
+                setPage(1)
+              }}
+              className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+          </div>
           <ThemeButton
             variant="outline"
             size="sm"
             onClick={() => refetch()}
-            disabled={isLoading}
+            disabled={isLoading || isFetching}
           >
             Refresh
+          </ThemeButton>
+          <ThemeButton
+            variant="primary"
+            size="sm"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => setShowCreateModal(true)}
+          >
+            New Workspace
           </ThemeButton>
         </div>
       </div>
@@ -110,7 +171,7 @@ export const ManageWorkspacesPage: FC = () => {
         <div
           className={`p-4 rounded-xl border flex items-center justify-between text-xs font-medium animate-in fade-in-0 ${
             statusMessage.type === 'success'
-              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+              ? 'bg-primary/10 text-primary border-primary/30'
               : 'bg-destructive/10 text-destructive border-destructive/30'
           }`}
         >
@@ -128,139 +189,147 @@ export const ManageWorkspacesPage: FC = () => {
       )}
 
       {/* Workspaces List Grid */}
-      {workspaces.length === 0 ? (
-        <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card">
-          <Briefcase className="h-12 w-12 text-muted-foreground mx-auto mb-3 opacity-30" />
-          <h3 className="text-base font-bold text-foreground">No accessible workspaces</h3>
-          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-            You do not currently belong to any workspace. Contact an administrator to receive an invitation.
+      {isLoading && workspaces.length === 0 ? (
+        <div className="flex items-center justify-center py-16">
+          <Spinner size="lg" />
+        </div>
+      ) : workspaces.length === 0 ? (
+        <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card space-y-4">
+          <Briefcase className="h-12 w-12 text-muted-foreground mx-auto opacity-30" />
+          <h3 className="text-base font-bold text-foreground">No workspaces found</h3>
+          <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+            {searchQuery
+              ? 'No workspaces matched your search filter.'
+              : 'Create your first workspace to organize folders, upload files, and invite collaborators.'}
           </p>
+          <ThemeButton
+            variant="primary"
+            size="sm"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => setShowCreateModal(true)}
+          >
+            Create Workspace
+          </ThemeButton>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {workspaces.map((ws) => {
-            const isCreator = ws.currentUserRole === 'creator'
-            const WsIcon =
-              ws.iconName === 'Sparkles'
-                ? Sparkles
-                : ws.iconName === 'ShieldCheck'
-                ? ShieldCheck
-                : Layers
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {workspaces.map((ws) => {
+              const isCreator = ws.currentUserRole === 'creator'
+              const WsIcon =
+                ws.iconName === 'Sparkles'
+                  ? Sparkles
+                  : ws.iconName === 'ShieldCheck'
+                  ? ShieldCheck
+                  : Layers
 
-            return (
-              <div
-                key={ws.id}
-                className="rounded-2xl border border-border bg-card p-6 flex flex-col justify-between hover:border-primary/40 transition-all shadow-xs space-y-5"
-              >
-                {/* Card Top: Icon, Title, Role Badge */}
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`h-11 w-11 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm ${ws.color.gradient}`}
-                      >
-                        <WsIcon className="h-5 w-5 stroke-[2.2]" />
-                      </div>
-                      <div className="min-w-0">
-                        <h2 className="text-base font-bold text-foreground truncate">
-                          {ws.name}
-                        </h2>
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                          <span className="font-mono text-[11px] text-primary bg-primary/10 px-1.5 py-0.5 rounded">
-                            {ws.slug}
-                          </span>
-                          <span>•</span>
-                          <span>{ws.plan}</span>
+              return (
+                <div
+                  key={ws.id}
+                  className="rounded-2xl border border-border bg-card p-6 flex flex-col justify-between hover:border-primary/40 transition-all shadow-xs space-y-5"
+                >
+                  {/* Card Top: Icon, Title, Role Badge */}
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`h-11 w-11 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm ${ws.color.gradient}`}
+                        >
+                          <WsIcon className="h-5 w-5 stroke-[2.2]" />
+                        </div>
+                        <div className="min-w-0">
+                          <h2 className="text-base font-bold text-foreground truncate">
+                            {ws.name}
+                          </h2>
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
+                            <span className="font-mono text-[11px] text-primary bg-primary/10 px-1.5 py-0.5 rounded">
+                              {ws.slug}
+                            </span>
+                            <span>•</span>
+                            <span>{ws.plan}</span>
+                          </div>
                         </div>
                       </div>
+
+                      <RoleBadge role={ws.currentUserRole || 'member'} size="sm" />
                     </div>
 
-                    {/* Role badge */}
-                    <RoleBadge role={ws.currentUserRole} size="sm" />
+                    <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+                      {ws.description}
+                    </p>
                   </div>
 
-                  <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
-                    {ws.description}
-                  </p>
-                </div>
+                  {/* Card Middle: Stats */}
+                  <div className="grid grid-cols-2 gap-3 py-3 px-3.5 rounded-xl bg-muted/30 border border-border/50 text-xs">
+                    <div>
+                      <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
+                        Accessible Folders
+                      </span>
+                      <span className="text-sm font-extrabold text-foreground flex items-center gap-1.5 mt-0.5">
+                        <Folder className="h-3.5 w-3.5 text-primary" />
+                        {ws.foldersCount} folder{ws.foldersCount === 1 ? '' : 's'}
+                      </span>
+                    </div>
 
-                {/* Card Middle: Stats & Team */}
-                <div className="grid grid-cols-2 gap-3 py-3 px-3.5 rounded-xl bg-muted/30 border border-border/50 text-xs">
-                  <div>
-                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
-                      Accessible Folders
-                    </span>
-                    <span className="text-sm font-extrabold text-foreground flex items-center gap-1.5 mt-0.5">
-                      <Folder className="h-3.5 w-3.5 text-primary" />
-                      {ws.accessibleFoldersCount} folder{ws.accessibleFoldersCount === 1 ? '' : 's'}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
-                      Team Members
-                    </span>
-                    <div className="flex items-center gap-2 mt-1">
-                      <ThemeAvatarGroup
-                        items={ws.members.map((m) => ({
-                          id: m.userId,
-                          src: m.avatar,
-                          name: m.name,
-                          role: m.workspaceRole,
-                        }))}
-                        max={3}
-                        size="xs"
-                      />
-                      <span className="text-xs font-semibold text-muted-foreground">
-                        ({ws.members.length})
+                    <div>
+                      <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
+                        Team Members
+                      </span>
+                      <span className="text-sm font-extrabold text-foreground flex items-center gap-1.5 mt-0.5">
+                        <Users className="h-3.5 w-3.5 text-primary" />
+                        {ws.membersCount} member{ws.membersCount === 1 ? '' : 's'}
                       </span>
                     </div>
                   </div>
-                </div>
 
-                {/* Card Bottom: Actions */}
-                <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    {/* View Details button */}
-                    <ThemeButton
-                      variant="primary"
-                      size="sm"
-                      onClick={() => navigate(`/manage-workspaces/${ws.id}`)}
-                      rightIcon={<ArrowRight className="h-3.5 w-3.5" />}
-                    >
-                      Manage & Details
-                    </ThemeButton>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {/* Leave workspace button (anyone can leave) */}
-                    <ThemeButton
-                      variant="ghost"
-                      size="sm"
-                      className="text-xs text-muted-foreground hover:text-foreground"
-                      leftIcon={<LogOut className="h-3.5 w-3.5" />}
-                      onClick={() => setLeaveTarget(ws)}
-                    >
-                      Leave
-                    </ThemeButton>
-
-                    {/* Delete workspace button (ONLY creator can delete) */}
-                    {isCreator && (
+                  {/* Card Bottom: Actions */}
+                  <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
                       <ThemeButton
-                        variant="destructive"
+                        variant="primary"
                         size="sm"
-                        className="text-xs"
-                        leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-                        onClick={() => setDeleteTarget(ws)}
+                        onClick={() => navigate(`/manage-workspaces/${ws.id}`)}
+                        rightIcon={<ArrowRight className="h-3.5 w-3.5" />}
                       >
-                        Delete
+                        Manage & Details
                       </ThemeButton>
-                    )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <ThemeButton
+                        variant="ghost"
+                        size="sm"
+                        className="text-xs text-muted-foreground hover:text-foreground"
+                        leftIcon={<LogOut className="h-3.5 w-3.5" />}
+                        onClick={() => setLeaveTarget(ws)}
+                      >
+                        Leave
+                      </ThemeButton>
+
+                      {isCreator && (
+                        <ThemeButton
+                          variant="destructive"
+                          size="sm"
+                          className="text-xs"
+                          leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                          onClick={() => setDeleteTarget(ws)}
+                        >
+                          Delete
+                        </ThemeButton>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            )
-          })}
+              )
+            })}
+          </div>
+
+          <PaginationControls
+            pagination={pagination}
+            onPageChange={setPage}
+            itemLabel="workspaces"
+            isFetching={isFetching}
+          />
         </div>
       )}
 
@@ -293,6 +362,72 @@ export const ManageWorkspacesPage: FC = () => {
         itemType="workspace"
         isLoading={isLeaving}
       />
+
+      {/* Create Workspace Dialog */}
+      <Dialog.Root open={showCreateModal} onOpenChange={setShowCreateModal}>
+        <Dialog.Portal>
+          <Dialog.Overlay />
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Create New Workspace</DialogTitle>
+              <DialogDescription>
+                Spin up an isolated workspace with its own folders, files, and collaborators.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleCreateWorkspace} className="space-y-4">
+              {createError && (
+                <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs font-medium text-destructive">
+                  {createError}
+                </div>
+              )}
+              <ThemeInput
+                label="Workspace Name"
+                placeholder="e.g. Engineering Hub"
+                value={wsName}
+                onChange={(e) => setWsName(e.target.value)}
+                required
+              />
+              <ThemeInput
+                label="Description"
+                placeholder="Purpose of this workspace"
+                value={wsDescription}
+                onChange={(e) => setWsDescription(e.target.value)}
+              />
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Plan</label>
+                <select
+                  value={wsPlan}
+                  onChange={(e) => setWsPlan(e.target.value)}
+                  className="w-full h-10 px-3 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  <option value="Pro Tenant">Pro Tenant</option>
+                  <option value="Enterprise Tenant">Enterprise Tenant</option>
+                  <option value="Starter">Starter</option>
+                </select>
+              </div>
+              <DialogFooter className="pt-2">
+                <ThemeButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowCreateModal(false)}
+                >
+                  Cancel
+                </ThemeButton>
+                <ThemeButton
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  isLoading={isCreating}
+                  loadingText="Creating..."
+                >
+                  Create Workspace
+                </ThemeButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   )
 }

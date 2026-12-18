@@ -19,4 +19,5 @@ export interface StorageMetrics {
   vectorsCount: number
   rawFilesCount: number
   trashBytes: number
+  bucket?: string
 }

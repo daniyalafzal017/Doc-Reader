@@ -7,6 +7,9 @@ export interface FolderRow {
   description: string | null
   is_private: boolean
   creator_id: string | null
+  creator_name?: string | null
+  creator_email?: string | null
+  creator_avatar?: string | null
   created_at: string
   updated_at: string
 }
@@ -54,9 +57,14 @@ export interface FolderDto {
   createdAt: string
   updatedAt: string
   filesCount: number
+  membersCount: number
+  creator: {
+    id: string
+    name: string
+    email: string
+    avatar: string
+  }
   currentUserRole?: FolderMemberRole | string | null
-  members: FolderMemberDto[]
-  content: FolderDocumentSummaryDto[]
 }
 
 export interface CreateFolderInput {

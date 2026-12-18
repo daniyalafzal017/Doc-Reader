@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ThemeToggle, ThemeButton, Tooltip } from '@packages/library'
 import { useUIStore } from '../../store/useUIStore'
 import { useAuthStore } from '../../store/useAuthStore'
-import { WORKSPACES, getOnlyMeFolder, mockDb } from '../../data/workspaces'
+import { useWorkspaces } from '../../features/workspace/hooks/useWorkspace'
 import {
   Search,
   Bell,
@@ -25,22 +25,27 @@ export const AdminNavbar: FC<AdminNavbarProps> = ({
   onRunHealthCheck,
 }) => {
   const { theme, toggleTheme, isSidebarCollapsed, toggleSidebar } = useUIStore()
-  const { user, setActivePortal } = useAuthStore()
+  const { setActivePortal } = useAuthStore()
+  const { workspaces } = useWorkspaces()
   const navigate = useNavigate()
 
   const handleSwitchToUserWorkspace = () => {
-    const userWorkspaces = user?.id ? mockDb.getWorkspacesByUserId(user.id) : []
-    const targetWs = userWorkspaces[0] || WORKSPACES[0]
-    const onlyMe = getOnlyMeFolder(targetWs)
+    const targetWs = workspaces[0]
     setActivePortal('user')
-    navigate(`/workspaces/${targetWs.id}/folders/${onlyMe.id}`)
+    if (!targetWs) {
+      navigate('/manage-workspaces')
+      return
+    }
+    if (targetWs.defaultFolderId) {
+      navigate(`/workspaces/${targetWs.id}/folders/${targetWs.defaultFolderId}`)
+    } else {
+      navigate(`/workspaces/${targetWs.id}/overview`)
+    }
   }
 
   return (
     <header className="h-16 shrink-0 border-b border-border bg-background px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
-      {/* Left: Sidebar Toggle Button + Breadcrumbs & Page Title */}
       <div className="flex items-center gap-3 min-w-0">
-        {/* Toggle Button for Desktop & Mobile */}
         <Tooltip content={isSidebarCollapsed ? 'Open Sidebar' : 'Collapse Sidebar'}>
           <button
             onClick={toggleSidebar}
@@ -57,7 +62,6 @@ export const AdminNavbar: FC<AdminNavbarProps> = ({
 
         <span className="h-5 w-px bg-border/60 shrink-0" />
 
-        {/* Breadcrumbs */}
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium truncate">
           {breadcrumbs.map((crumb, idx) => (
             <span key={idx} className="flex items-center gap-1.5">
@@ -73,9 +77,7 @@ export const AdminNavbar: FC<AdminNavbarProps> = ({
         </h1>
       </div>
 
-      {/* Middle / Right Controls */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        {/* Global Cluster Search */}
         <div className="relative w-36 sm:w-56 lg:w-72">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input
@@ -88,7 +90,6 @@ export const AdminNavbar: FC<AdminNavbarProps> = ({
           </kbd>
         </div>
 
-        {/* Quick Action: Health Check */}
         <ThemeButton
           variant="outline"
           size="sm"
@@ -101,7 +102,6 @@ export const AdminNavbar: FC<AdminNavbarProps> = ({
 
         <div className="h-5 w-px bg-border/60 hidden sm:block" />
 
-        {/* Switch to User Workspace */}
         <ThemeButton
           variant="outline"
           size="sm"
@@ -113,17 +113,15 @@ export const AdminNavbar: FC<AdminNavbarProps> = ({
           <span className="sm:hidden">Workspace</span>
         </ThemeButton>
 
-        {/* Audit Bell */}
         <button
-          onClick={() => alert('Audit telemetry active. Zero security breaches.')}
+          onClick={onRunHealthCheck}
           className="h-9 w-9 rounded-lg border border-border/60 bg-card/60 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors relative"
-          title="Security Alerts"
+          title="Run Diagnostics"
         >
           <Bell className="h-4 w-4" />
           <span className="absolute top-2 right-2 h-1.5 w-1.5 rounded-full bg-primary" />
         </button>
 
-        {/* Theme Toggle */}
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </div>
     </header>

@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express'
 import { WorkspaceService } from './workspace.service.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
+import { parsePagination } from '../../utils/pagination.js'
 import type {
   AddWorkspaceMemberInput,
   CreateWorkspaceInput,
@@ -10,7 +11,8 @@ import type {
 export const WorkspaceController = {
   list: asyncHandler(async (req: Request, res: Response) => {
     const userId = req.user?.id
-    const list = await WorkspaceService.listWorkspaces(userId)
+    const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
+    const list = await WorkspaceService.listWorkspaces(userId, pagination)
     res.json(list)
   }),
 
@@ -33,7 +35,8 @@ export const WorkspaceController = {
     const workspaceId = String(req.params.workspaceId)
     const updated = await WorkspaceService.updateWorkspace(
       workspaceId,
-      req.body as UpdateWorkspaceInput
+      req.body as UpdateWorkspaceInput,
+      req.user?.id
     )
     res.json(updated)
   }),
@@ -46,7 +49,8 @@ export const WorkspaceController = {
 
   listMembers: asyncHandler(async (req: Request, res: Response) => {
     const workspaceId = String(req.params.workspaceId)
-    const members = await WorkspaceService.listMembers(workspaceId)
+    const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
+    const members = await WorkspaceService.listMembers(workspaceId, pagination)
     res.json(members)
   }),
 

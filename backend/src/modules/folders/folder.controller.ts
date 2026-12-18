@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express'
 import { FolderService } from './folder.service.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
+import { parsePagination } from '../../utils/pagination.js'
 import type {
   AddFolderMemberInput,
   CreateFolderInput,
@@ -10,7 +11,12 @@ import type {
 export const FolderController = {
   listByWorkspace: asyncHandler(async (req: Request, res: Response) => {
     const workspaceId = String(req.params.workspaceId)
-    const folders = await FolderService.listByWorkspace(workspaceId, req.user?.id)
+    const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
+    const folders = await FolderService.listByWorkspace(
+      workspaceId,
+      req.user?.id,
+      pagination
+    )
     res.json(folders)
   }),
 
@@ -49,13 +55,15 @@ export const FolderController = {
 
   listDocuments: asyncHandler(async (req: Request, res: Response) => {
     const folderId = String(req.params.folderId)
-    const docs = await FolderService.listDocuments(folderId)
+    const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
+    const docs = await FolderService.listDocuments(folderId, pagination)
     res.json(docs)
   }),
 
   listMembers: asyncHandler(async (req: Request, res: Response) => {
     const folderId = String(req.params.folderId)
-    const members = await FolderService.listMembers(folderId)
+    const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
+    const members = await FolderService.listMembers(folderId, pagination)
     res.json(members)
   }),
 

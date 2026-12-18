@@ -1,9 +1,8 @@
-import { useState, type FC } from 'react'
+import { useState, type FC, type FormEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   Folder,
   Plus,
-  UploadCloud,
   Search,
   Sparkles,
   Layers,
@@ -13,39 +12,122 @@ import {
   ShieldCheck,
   HardDrive,
   Lock,
+  AlertTriangle,
+  Users,
 } from 'lucide-react'
 import {
   ThemeButton,
-  ThemeAvatarGroup,
+  ThemeInput,
   DataTable,
-  ContentCard,
   ViewToggle,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+  Switch,
+  Spinner,
   type ViewMode,
   type TableColumn,
 } from '@packages/library'
-import { useWorkspace } from '../hooks/useWorkspace'
-import { getWorkspaceById } from '../../../data/workspaces'
+import { useWorkspace, useWorkspaceFolders } from '../hooks/useWorkspace'
+import { PaginationControls } from '../../../components/common/PaginationControls'
+import { formatBytes, type WorkspaceFolder } from '../../../types/models'
 
 export const WorkspacePage: FC = () => {
   const { workspaceId } = useParams<{ workspaceId: string }>()
   const navigate = useNavigate()
-  const { workspace: queryWorkspace, totalFiles: queryTotalFiles, isLoading } = useWorkspace(workspaceId)
-  const workspace = queryWorkspace || getWorkspaceById(workspaceId)
+  const {
+    workspace,
+    totalFiles,
+    isLoading,
+    createFolder,
+    isCreatingFolder,
+  } = useWorkspace(workspaceId)
+
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   const [filterQuery, setFilterQuery] = useState('')
+  const [folderPage, setFolderPage] = useState(1)
+  const [showNewFolderModal, setShowNewFolderModal] = useState(false)
+  const [folderName, setFolderName] = useState('')
+  const [folderDescription, setFolderDescription] = useState('')
+  const [folderPrivate, setFolderPrivate] = useState(false)
+  const [modalError, setModalError] = useState<string | null>(null)
 
-  const filteredFolders = workspace.folders.filter((f) =>
-    f.name.toLowerCase().includes(filterQuery.toLowerCase())
-  )
+  const {
+    folders,
+    pagination: foldersPagination,
+    isLoading: isFoldersLoading,
+    isFetching: isFoldersFetching,
+  } = useWorkspaceFolders(workspaceId, {
+    page: folderPage,
+    limit: 9,
+    search: filterQuery.trim() || undefined,
+  })
 
-  const folderColumns: TableColumn<(typeof workspace.folders)[0]>[] = [
+  if (isLoading && !workspace) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Spinner size="lg" />
+      </div>
+    )
+  }
+
+  if (!workspace) {
+    return (
+      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card space-y-4">
+        <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
+        <h2 className="text-base font-bold text-foreground">Workspace not found</h2>
+        <p className="text-xs text-muted-foreground">
+          This workspace does not exist or you do not have access to it.
+        </p>
+        <ThemeButton
+          variant="outline"
+          size="sm"
+          onClick={() => navigate('/manage-workspaces')}
+        >
+          Go to Manage Workspaces
+        </ThemeButton>
+      </div>
+    )
+  }
+
+  const handleCreateFolder = async (e: FormEvent) => {
+    e.preventDefault()
+    setModalError(null)
+    if (!folderName.trim()) {
+      setModalError('Folder name is required.')
+      return
+    }
+    try {
+      const created = await createFolder({
+        name: folderName.trim(),
+        description: folderDescription.trim(),
+        isPrivate: folderPrivate,
+      })
+      setShowNewFolderModal(false)
+      setFolderName('')
+      setFolderDescription('')
+      setFolderPrivate(false)
+      navigate(`/workspaces/${workspace.id}/folders/${created.id}`)
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Failed to create folder.')
+    }
+  }
+
+  const folderColumns: TableColumn<WorkspaceFolder>[] = [
     {
       id: 'name',
       header: 'Folder Name',
       cell: (folder) => (
         <div className="flex items-center gap-2.5 font-medium">
           <div className="h-8 w-8 rounded-lg bg-muted/60 text-muted-foreground flex items-center justify-center shrink-0">
-            {folder.isPrivate ? <Lock className="h-4 w-4" /> : <Folder className="h-4 w-4 text-primary" />}
+            {folder.isPrivate ? (
+              <Lock className="h-4 w-4" />
+            ) : (
+              <Folder className="h-4 w-4 text-primary" />
+            )}
           </div>
           <div>
             <span className="font-bold text-foreground hover:text-primary transition-colors block text-xs">
@@ -70,7 +152,7 @@ export const WorkspacePage: FC = () => {
             Private
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full">
             Shared
           </span>
         ),
@@ -80,42 +162,31 @@ export const WorkspacePage: FC = () => {
       header: 'Documents',
       cell: (folder) => (
         <span className="text-muted-foreground font-medium text-xs">
-          {folder.filesCount} document{folder.filesCount === 1 ? '' : 's'}
+          {folder.filesCount} file{folder.filesCount === 1 ? '' : 's'}
         </span>
       ),
     },
     {
       id: 'members',
-      header: 'Team Members',
-      cell: (folder) =>
-        folder.members && folder.members.length > 0 ? (
-          <ThemeAvatarGroup
-            items={folder.members.map((m) => ({
-              id: m.userId,
-              src: m.avatar,
-              name: m.name,
-              role: m.role,
-            }))}
-            max={3}
-            size="xs"
-          />
-        ) : (
-          <span className="text-muted-foreground text-[11px]">—</span>
-        ),
+      header: 'Collaborators',
+      cell: (folder) => (
+        <span className="inline-flex items-center gap-1 text-muted-foreground text-xs font-medium">
+          <Users className="h-3.5 w-3.5" />
+          {folder.membersCount} member{folder.membersCount === 1 ? '' : 's'}
+        </span>
+      ),
     },
     {
       id: 'actions',
       header: 'Action',
       align: 'right',
-      cell: (folder) => (
+      cell: () => (
         <span className="inline-flex items-center gap-1 font-semibold text-primary text-xs hover:underline">
           Open <ArrowRight className="h-3 w-3" />
         </span>
       ),
     },
   ]
-
-  const totalFiles = queryTotalFiles || workspace.folders.reduce((acc, f) => acc + (f.filesCount || 0), 0)
 
   return (
     <div className="space-y-8 animate-in fade-in-0 duration-300">
@@ -127,7 +198,9 @@ export const WorkspacePage: FC = () => {
             <span>Workspace Overview</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground flex items-center gap-3">
-            <div className={`h-8 w-8 rounded-xl flex items-center justify-center text-white shrink-0 shadow-md ${workspace.color.gradient}`}>
+            <div
+              className={`h-8 w-8 rounded-xl flex items-center justify-center text-white shrink-0 shadow-md ${workspace.color.gradient}`}
+            >
               {workspace.iconName === 'Sparkles' ? (
                 <Sparkles className="h-4 w-4 stroke-[2.2]" />
               ) : workspace.iconName === 'ShieldCheck' ? (
@@ -140,23 +213,10 @@ export const WorkspacePage: FC = () => {
           </h1>
           <div className="flex flex-wrap items-center gap-3 mt-1.5">
             <p className="text-xs text-muted-foreground">
-              Plan: <span className="text-primary font-medium">{workspace.plan}</span> • {workspace.folders.length} active knowledge folders • {totalFiles} total indexed documents
+              Plan: <span className="text-primary font-medium">{workspace.plan}</span> •{' '}
+              {workspace.foldersCount} active folders • {totalFiles} total files •{' '}
+              {workspace.membersCount} member{workspace.membersCount === 1 ? '' : 's'}
             </p>
-            {workspace.members && workspace.members.length > 0 && (
-              <div className="flex items-center gap-1.5 pl-2 border-l border-border/60">
-                <span className="text-[11px] text-muted-foreground font-semibold">Team:</span>
-                <ThemeAvatarGroup
-                  items={workspace.members.map((m) => ({
-                    id: m.userId,
-                    src: m.avatar,
-                    name: m.name,
-                    role: m.workspaceRole,
-                  }))}
-                  max={4}
-                  size="xs"
-                />
-              </div>
-            )}
           </div>
         </div>
 
@@ -164,16 +224,15 @@ export const WorkspacePage: FC = () => {
           <ThemeButton
             variant="outline"
             size="sm"
-            leftIcon={<UploadCloud className="h-4 w-4" />}
-            onClick={() => alert(`Upload triggered for ${workspace.name}`)}
+            onClick={() => navigate(`/manage-workspaces/${workspace.id}`)}
           >
-            Upload Files
+            Manage Space
           </ThemeButton>
           <ThemeButton
             variant="primary"
             size="sm"
             leftIcon={<Plus className="h-4 w-4" />}
-            onClick={() => alert(`New Folder modal triggered in ${workspace.name}`)}
+            onClick={() => setShowNewFolderModal(true)}
           >
             New Folder
           </ThemeButton>
@@ -187,35 +246,47 @@ export const WorkspacePage: FC = () => {
             <span>Folders</span>
             <Folder className="h-4 w-4" />
           </div>
-          <div className="mt-2 text-2xl font-black tracking-tight text-foreground">{workspace.folders.length}</div>
-          <div className="mt-1 text-xs text-muted-foreground">All active</div>
+          <div className="mt-2 text-2xl font-black tracking-tight text-foreground">
+            {workspace.foldersCount}
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground">All accessible</div>
         </div>
 
         <div className="p-4 rounded-xl border border-border bg-card">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>Total Documents</span>
+            <span>Total Files</span>
             <FileText className="h-4 w-4" />
           </div>
-          <div className="mt-2 text-2xl font-black tracking-tight text-foreground">{totalFiles}</div>
-          <div className="mt-1 text-xs text-muted-foreground">Semantic indexed</div>
+          <div className="mt-2 text-2xl font-black tracking-tight text-foreground">
+            {totalFiles}
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground">Stored in Neon</div>
         </div>
 
         <div className="p-4 rounded-xl border border-border bg-card">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>Storage Allocation</span>
+            <span>Storage Used</span>
             <HardDrive className="h-4 w-4" />
           </div>
-          <div className="mt-2 text-2xl font-black tracking-tight text-foreground">12.4 GB</div>
-          <div className="mt-1 text-xs text-muted-foreground">Of 50 GB Quota</div>
+          <div className="mt-2 text-2xl font-black tracking-tight text-foreground">
+            {formatBytes(workspace.storageUsedBytes)}
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground">
+            Of {formatBytes(workspace.storageQuotaBytes)} Quota
+          </div>
         </div>
 
         <div className="p-4 rounded-xl border border-border bg-card">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>Compliance Status</span>
+            <span>Your Role</span>
             <ShieldCheck className="h-4 w-4" />
           </div>
-          <div className="mt-2 text-2xl font-black tracking-tight text-foreground">SOC-2</div>
-          <div className="mt-1 text-xs text-muted-foreground">Encrypted in transit</div>
+          <div className="mt-2 text-2xl font-black tracking-tight text-foreground capitalize">
+            {workspace.currentUserRole || 'member'}
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground">
+            {workspace.membersCount} team member{workspace.membersCount === 1 ? '' : 's'}
+          </div>
         </div>
       </div>
 
@@ -225,7 +296,7 @@ export const WorkspacePage: FC = () => {
           <div>
             <h2 className="text-base font-bold text-foreground">Folders in {workspace.name}</h2>
             <p className="text-xs text-muted-foreground">
-              Click any folder below to navigate and manage its documents
+              Click any folder below to manage its files and collaborator roles
             </p>
           </div>
 
@@ -236,7 +307,10 @@ export const WorkspacePage: FC = () => {
                 type="text"
                 placeholder="Search folders..."
                 value={filterQuery}
-                onChange={(e) => setFilterQuery(e.target.value)}
+                onChange={(e) => {
+                  setFilterQuery(e.target.value)
+                  setFolderPage(1)
+                }}
                 className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
@@ -244,31 +318,47 @@ export const WorkspacePage: FC = () => {
           </div>
         </div>
 
-        {filteredFolders.length === 0 ? (
+        {isFoldersLoading ? (
+          <div className="flex items-center justify-center py-12">
+            <Spinner size="md" />
+          </div>
+        ) : folders.length === 0 ? (
           <div className="p-12 text-center rounded-xl border border-dashed border-border bg-card">
             <Folder className="h-10 w-10 text-muted-foreground mx-auto mb-3 opacity-40" />
-            <h3 className="text-sm font-semibold text-foreground">No matching folders found</h3>
-            <p className="text-xs text-muted-foreground mt-1">Try adjusting your search criteria or create a new folder.</p>
+            <h3 className="text-sm font-semibold text-foreground">No folders found</h3>
+            <p className="text-xs text-muted-foreground mt-1">
+              Adjust your search or create a new folder in this workspace.
+            </p>
           </div>
         ) : viewMode === 'list' ? (
-          <DataTable
-            columns={folderColumns}
-            data={filteredFolders}
-            keyExtractor={(f) => f.id}
-            onRowClick={(folder) => navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)}
-          />
+          <div className="overflow-x-auto">
+            <DataTable
+              columns={folderColumns}
+              data={folders}
+              keyExtractor={(f) => f.id}
+              onRowClick={(folder) =>
+                navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)
+              }
+            />
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredFolders.map((folder) => (
+            {folders.map((folder) => (
               <div
                 key={folder.id}
-                onClick={() => navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)}
+                onClick={() =>
+                  navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)
+                }
                 className="group p-5 rounded-xl border border-border bg-card hover:border-primary/50 hover:bg-muted/40 transition-all cursor-pointer flex flex-col justify-between shadow-xs"
               >
                 <div>
                   <div className="flex items-center justify-between mb-3">
                     <div className="h-9 w-9 rounded-lg bg-muted/60 text-muted-foreground flex items-center justify-center group-hover:scale-105 transition-transform group-hover:text-foreground">
-                      {folder.isPrivate ? <Lock className="h-4 w-4" /> : <Folder className="h-4 w-4" />}
+                      {folder.isPrivate ? (
+                        <Lock className="h-4 w-4" />
+                      ) : (
+                        <Folder className="h-4 w-4" />
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5">
                       {folder.isPrivate && (
@@ -286,26 +376,18 @@ export const WorkspacePage: FC = () => {
                     {folder.name}
                   </h3>
                   <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2">
-                    {folder.description || 'Knowledge repository files, schemas, and semantic vectors.'}
+                    {folder.description || 'Knowledge repository files and collaborator permissions.'}
                   </p>
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    {folder.members && folder.members.length > 0 && (
-                      <ThemeAvatarGroup
-                        items={folder.members.map((m) => ({
-                          id: m.userId,
-                          src: m.avatar,
-                          name: m.name,
-                          role: m.role,
-                        }))}
-                        max={3}
-                        size="xs"
-                      />
-                    )}
+                  <div className="flex items-center gap-3">
                     <span className="inline-flex items-center gap-1 text-[11px]">
-                      <Clock className="h-3 w-3" /> Updated
+                      <Users className="h-3 w-3" /> {folder.membersCount}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[11px]">
+                      <Clock className="h-3 w-3" />{' '}
+                      {new Date(folder.updatedAt).toLocaleDateString()}
                     </span>
                   </div>
                   <span className="inline-flex items-center gap-1 font-medium text-foreground group-hover:translate-x-0.5 transition-transform">
@@ -316,7 +398,77 @@ export const WorkspacePage: FC = () => {
             ))}
           </div>
         )}
+
+        <PaginationControls
+          pagination={foldersPagination}
+          onPageChange={setFolderPage}
+          itemLabel="folders"
+          isFetching={isFoldersFetching}
+        />
       </div>
+
+      {/* New Folder Dialog */}
+      <Dialog.Root open={showNewFolderModal} onOpenChange={setShowNewFolderModal}>
+        <Dialog.Portal>
+          <Dialog.Overlay />
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Create New Folder</DialogTitle>
+              <DialogDescription>
+                Add a new folder inside {workspace.name} to organize files and team roles.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleCreateFolder} className="space-y-4">
+              {modalError && (
+                <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs font-medium text-destructive">
+                  {modalError}
+                </div>
+              )}
+              <ThemeInput
+                label="Folder Name"
+                placeholder="e.g. Product Specs"
+                value={folderName}
+                onChange={(e) => setFolderName(e.target.value)}
+                required
+              />
+              <ThemeInput
+                label="Description"
+                placeholder="What files belong in this folder?"
+                value={folderDescription}
+                onChange={(e) => setFolderDescription(e.target.value)}
+              />
+              <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 p-3">
+                <div>
+                  <div className="text-xs font-semibold text-foreground">Private Folder</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Restrict access to invited folder members only
+                  </div>
+                </div>
+                <Switch checked={folderPrivate} onCheckedChange={setFolderPrivate} />
+              </div>
+              <DialogFooter className="pt-2">
+                <ThemeButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowNewFolderModal(false)}
+                >
+                  Cancel
+                </ThemeButton>
+                <ThemeButton
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  isLoading={isCreatingFolder}
+                  loadingText="Creating..."
+                >
+                  Create Folder
+                </ThemeButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   )
 }

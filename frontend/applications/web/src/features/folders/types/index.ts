@@ -3,20 +3,26 @@ import type {
   DocumentItem,
   FolderMember,
   FolderMemberRole,
-} from '../../../data/mockDb'
+  UserAccount,
+} from '../../../types/models'
 
-export type { WorkspaceFolder, DocumentItem, FolderMember, FolderMemberRole }
+export type {
+  WorkspaceFolder,
+  DocumentItem,
+  FolderMember,
+  FolderMemberRole,
+  UserAccount,
+}
 
-export interface UploadDocumentPayload {
-  name: string
-  extension: string
-  sizeBytes: number
-  type: string
-  summary: string
-  tags: string[]
+export interface UploadFilePayload {
+  workspaceId?: string
+  file: File
+  summary?: string
+  tags?: string[]
 }
 
 export interface AddFolderMemberPayload {
-  userId: string
+  userId?: string
+  email?: string
   role: FolderMemberRole
 }

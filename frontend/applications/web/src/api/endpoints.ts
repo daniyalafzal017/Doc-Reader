@@ -1,32 +1,52 @@
-/**
- * Central API Endpoints definitions for Intelli Docs
- * All REST endpoint constants are grouped semantically by feature domain.
- */
+import type { PaginationQueryParams } from '@/types/models'
+
+export function withPagination(
+  baseUrl: string,
+  params?: PaginationQueryParams & { q?: string }
+): string {
+  if (!params) return baseUrl
+  const searchParams = new URLSearchParams()
+  if (params.page !== undefined) searchParams.set('page', String(params.page))
+  if (params.limit !== undefined) searchParams.set('limit', String(params.limit))
+  const searchVal = (params.search ?? params.q ?? '').trim()
+  if (searchVal) searchParams.set('search', searchVal)
+
+  const qs = searchParams.toString()
+  if (!qs) return baseUrl
+  return baseUrl.includes('?') ? `${baseUrl}&${qs}` : `${baseUrl}?${qs}`
+}
 
 export const API_ENDPOINTS = {
-  // Authentication & Session
   AUTH: {
     LOGIN: '/api/auth/login',
     ADMIN_LOGIN: '/api/admin/auth/login',
     LOGOUT: '/api/auth/logout',
     REGISTER: '/api/auth/register',
     ME: '/api/auth/me',
-    REFRESH: '/api/auth/refresh',
+    STATUS: '/api/auth/status',
   },
 
-  // Workspaces
+  USERS: {
+    LIST: '/api/users',
+    SEARCH: (q: string) => `/api/users?search=${encodeURIComponent(q)}`,
+    ME: '/api/users/me',
+  },
+
   WORKSPACES: {
     LIST: '/api/workspaces',
     DETAIL: (id: string) => `/api/workspaces/${id}`,
     CREATE: '/api/workspaces',
     UPDATE: (id: string) => `/api/workspaces/${id}`,
     DELETE: (id: string) => `/api/workspaces/${id}`,
+    LEAVE: (id: string) => `/api/workspaces/${id}/leave`,
     MEMBERS: (workspaceId: string) => `/api/workspaces/${workspaceId}/members`,
     ADD_MEMBER: (workspaceId: string) => `/api/workspaces/${workspaceId}/members`,
-    REMOVE_MEMBER: (workspaceId: string, userId: string) => `/api/workspaces/${workspaceId}/members/${userId}`,
+    UPDATE_MEMBER_ROLE: (workspaceId: string, userId: string) =>
+      `/api/workspaces/${workspaceId}/members/${userId}`,
+    REMOVE_MEMBER: (workspaceId: string, userId: string) =>
+      `/api/workspaces/${workspaceId}/members/${userId}`,
   },
 
-  // Folders
   FOLDERS: {
     BY_WORKSPACE: (workspaceId: string) => `/api/workspaces/${workspaceId}/folders`,
     DETAIL: (folderId: string) => `/api/folders/${folderId}`,
@@ -35,38 +55,34 @@ export const API_ENDPOINTS = {
     DELETE: (folderId: string) => `/api/folders/${folderId}`,
     MEMBERS: (folderId: string) => `/api/folders/${folderId}/members`,
     ADD_MEMBER: (folderId: string) => `/api/folders/${folderId}/members`,
-    UPDATE_MEMBER_ROLE: (folderId: string, userId: string) => `/api/folders/${folderId}/members/${userId}`,
-    REMOVE_MEMBER: (folderId: string, userId: string) => `/api/folders/${folderId}/members/${userId}`,
+    UPDATE_MEMBER_ROLE: (folderId: string, userId: string) =>
+      `/api/folders/${folderId}/members/${userId}`,
+    REMOVE_MEMBER: (folderId: string, userId: string) =>
+      `/api/folders/${folderId}/members/${userId}`,
     DOCUMENTS: (folderId: string) => `/api/folders/${folderId}/documents`,
   },
 
-  // Documents & Ingestion
   DOCUMENTS: {
     BY_FOLDER: (folderId: string) => `/api/folders/${folderId}/documents`,
     DETAIL: (documentId: string) => `/api/documents/${documentId}`,
+    DOWNLOAD_URL: (documentId: string) => `/api/documents/${documentId}/download-url`,
     UPLOAD: '/api/documents/upload',
     DELETE: (documentId: string) => `/api/documents/${documentId}`,
     SEARCH: '/api/documents/search',
-    EMBEDDINGS: (documentId: string) => `/api/documents/${documentId}/embeddings`,
   },
 
-  // Storage & Quotas
   STORAGE: {
     OVERVIEW: '/api/storage/overview',
     WORKSPACE_QUOTA: (workspaceId: string) => `/api/storage/workspaces/${workspaceId}`,
-    BREAKDOWN: (workspaceId: string) => `/api/storage/workspaces/${workspaceId}/breakdown`,
     UPGRADE: '/api/storage/upgrade-plan',
   },
 
-  // Collaboration Meetings
   MEETINGS: {
     LIST: (workspaceId: string) => `/api/meetings?workspaceId=${workspaceId}`,
-    ACTIVE_HUDDLE: (workspaceId: string) => `/api/meetings/active/${workspaceId}`,
     CREATE: '/api/meetings',
     END: (meetingId: string) => `/api/meetings/${meetingId}/end`,
   },
 
-  // Trash & Recovery
   TRASH: {
     LIST: (workspaceId: string) => `/api/trash?workspaceId=${workspaceId}`,
     RESTORE: (itemId: string) => `/api/trash/${itemId}/restore`,
@@ -74,12 +90,23 @@ export const API_ENDPOINTS = {
     PERMANENT_DELETE: (itemId: string) => `/api/trash/${itemId}`,
   },
 
-  // Settings & Configuration
   SETTINGS: {
     WORKSPACE: (workspaceId: string) => `/api/settings/workspaces/${workspaceId}`,
     UPDATE_WORKSPACE: (workspaceId: string) => `/api/settings/workspaces/${workspaceId}`,
     AI_MODELS: '/api/settings/ai-models',
-    USER_PREFERENCES: '/api/settings/user/preferences',
+  },
+
+  ADMIN: {
+    OVERVIEW: '/api/admin/overview',
+  },
+
+  AI: {
+    MODELS: '/api/ai/models',
+    CHAT: '/api/ai/chat',
+  },
+
+  HEALTH: {
+    SERVICES: '/api/health/services',
   },
 } as const
 

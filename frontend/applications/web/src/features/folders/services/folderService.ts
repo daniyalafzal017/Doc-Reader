@@ -1,75 +1,111 @@
-import { apiClient, mockDb } from '../../../api/apiClient'
-import { API_ENDPOINTS } from '../../../api/endpoints'
+import { apiClient } from '../../../api/apiClient'
+import { API_ENDPOINTS, withPagination } from '../../../api/endpoints'
+import type { PaginatedResponse, PaginationQueryParams } from '../../../types/models'
 import type {
   WorkspaceFolder,
   DocumentItem,
   FolderMember,
-  UploadDocumentPayload,
+  FolderMemberRole,
+  UserAccount,
+  UploadFilePayload,
   AddFolderMemberPayload,
 } from '../types'
 
 export const folderService = {
-  // Get folder details by ID
   getFolderById: async (folderId: string): Promise<WorkspaceFolder> => {
-    return apiClient.get<WorkspaceFolder>(
-      API_ENDPOINTS.FOLDERS.DETAIL(folderId),
-      () => {
-        const folder = mockDb.getFolderById(folderId)
-        if (!folder) throw new Error(`Folder ${folderId} not found`)
-        return folder
-      }
-    )
+    return apiClient.get<WorkspaceFolder>(API_ENDPOINTS.FOLDERS.DETAIL(folderId))
   },
 
-  // Get documents inside folder
-  getFolderDocuments: async (folderId: string): Promise<DocumentItem[]> => {
-    return apiClient.get<DocumentItem[]>(
-      API_ENDPOINTS.FOLDERS.DOCUMENTS(folderId),
-      () => mockDb.getFolderContent(folderId)
-    )
-  },
-
-  // Get members of folder
-  getFolderMembers: async (folderId: string): Promise<FolderMember[]> => {
-    return apiClient.get<FolderMember[]>(
-      API_ENDPOINTS.FOLDERS.MEMBERS(folderId),
-      () => mockDb.getFolderMembers(folderId)
-    )
-  },
-
-  // Upload/add document to folder
-  uploadDocument: async (
+  getFolderDocuments: async (
     folderId: string,
-    payload: UploadDocumentPayload
-  ): Promise<DocumentItem> => {
-    return apiClient.post<DocumentItem, UploadDocumentPayload>(
-      API_ENDPOINTS.DOCUMENTS.UPLOAD,
-      payload,
-      () => {
-        const currentUser = mockDb.getCurrentUser()
-        const newDoc = mockDb.addDocumentToFolder(folderId, {
-          ...payload,
-          authorId: currentUser.id,
-        })
-        if (!newDoc) throw new Error('Failed to upload document')
-        return newDoc
-      }
+    params?: PaginationQueryParams
+  ): Promise<PaginatedResponse<DocumentItem>> => {
+    return apiClient.get<PaginatedResponse<DocumentItem>>(
+      withPagination(API_ENDPOINTS.FOLDERS.DOCUMENTS(folderId), params)
     )
   },
 
-  // Add or update member in folder
+  getFolderMembers: async (
+    folderId: string,
+    params?: PaginationQueryParams
+  ): Promise<PaginatedResponse<FolderMember>> => {
+    return apiClient.get<PaginatedResponse<FolderMember>>(
+      withPagination(API_ENDPOINTS.FOLDERS.MEMBERS(folderId), params)
+    )
+  },
+
+  uploadFile: async (
+    folderId: string,
+    payload: UploadFilePayload
+  ): Promise<DocumentItem> => {
+    const formData = new FormData()
+    formData.append('folderId', folderId)
+    if (payload.workspaceId) formData.append('workspaceId', payload.workspaceId)
+    if (payload.summary) formData.append('summary', payload.summary)
+    if (payload.tags && payload.tags.length > 0) {
+      formData.append('tags', payload.tags.join(','))
+    }
+    formData.append('file', payload.file)
+
+    return apiClient.postFormData<DocumentItem>(
+      API_ENDPOINTS.DOCUMENTS.UPLOAD,
+      formData
+    )
+  },
+
+  getDownloadUrl: async (
+    documentId: string
+  ): Promise<{ id: string; name: string; url: string }> => {
+    return apiClient.get<{ id: string; name: string; url: string }>(
+      API_ENDPOINTS.DOCUMENTS.DOWNLOAD_URL(documentId)
+    )
+  },
+
+  deleteDocument: async (
+    documentId: string
+  ): Promise<{ success: boolean; id: string }> => {
+    return apiClient.delete<{ success: boolean; id: string }>(
+      API_ENDPOINTS.DOCUMENTS.DELETE(documentId)
+    )
+  },
+
   addFolderMember: async (
     folderId: string,
     payload: AddFolderMemberPayload
   ): Promise<FolderMember> => {
     return apiClient.post<FolderMember, AddFolderMemberPayload>(
       API_ENDPOINTS.FOLDERS.ADD_MEMBER(folderId),
-      payload,
-      () => {
-        const member = mockDb.addMemberToFolder(folderId, payload.userId, payload.role)
-        if (!member) throw new Error('Failed to add folder member')
-        return member
-      }
+      payload
+    )
+  },
+
+  updateFolderMemberRole: async (
+    folderId: string,
+    userId: string,
+    role: FolderMemberRole
+  ): Promise<FolderMember> => {
+    return apiClient.patch<FolderMember, { role: FolderMemberRole }>(
+      API_ENDPOINTS.FOLDERS.UPDATE_MEMBER_ROLE(folderId, userId),
+      { role }
+    )
+  },
+
+  removeFolderMember: async (
+    folderId: string,
+    userId: string
+  ): Promise<{ success: boolean }> => {
+    return apiClient.delete<{ success: boolean }>(
+      API_ENDPOINTS.FOLDERS.REMOVE_MEMBER(folderId, userId)
+    )
+  },
+
+  listUsers: async (
+    params?: PaginationQueryParams | string
+  ): Promise<PaginatedResponse<UserAccount>> => {
+    const queryParams =
+      typeof params === 'string' ? { search: params } : params
+    return apiClient.get<PaginatedResponse<UserAccount>>(
+      withPagination(API_ENDPOINTS.USERS.LIST, queryParams)
     )
   },
 }

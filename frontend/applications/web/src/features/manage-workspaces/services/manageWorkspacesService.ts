@@ -1,6 +1,6 @@
 import { apiClient } from '../../../api/apiClient'
-import { API_ENDPOINTS } from '../../../api/endpoints'
-import { mockDb } from '../../../data/mockDb'
+import { API_ENDPOINTS, withPagination } from '../../../api/endpoints'
+import type { PaginatedResponse, PaginationQueryParams } from '../../../types/models'
 import type {
   WorkspaceWithUserMeta,
   WorkspaceDetailWithUserMeta,
@@ -9,53 +9,35 @@ import type {
 } from '../types'
 
 export const manageWorkspacesService = {
-  /**
-   * Fetch all workspaces the specified user belongs to with role and accessible folder counts
-   */
-  async getUserWorkspaces(userId: string): Promise<WorkspaceWithUserMeta[]> {
-    return apiClient.get<WorkspaceWithUserMeta[]>(
-      API_ENDPOINTS.WORKSPACES.LIST,
-      () => mockDb.getUserWorkspacesWithMeta(userId)
+  async getUserWorkspaces(
+    params?: PaginationQueryParams
+  ): Promise<PaginatedResponse<WorkspaceWithUserMeta>> {
+    return apiClient.get<PaginatedResponse<WorkspaceWithUserMeta>>(
+      withPagination(API_ENDPOINTS.WORKSPACES.LIST, params)
     )
   },
 
-  /**
-   * Fetch a single workspace with user-specific accessible folders and computed role
-   */
   async getWorkspaceDetail(
-    workspaceId: string,
-    userId: string
+    workspaceId: string
   ): Promise<WorkspaceDetailWithUserMeta | null> {
-    return apiClient.get<WorkspaceDetailWithUserMeta | null>(
-      API_ENDPOINTS.WORKSPACES.DETAIL(workspaceId),
-      () => mockDb.getWorkspaceWithUserMeta(workspaceId, userId)
+    return apiClient.get<WorkspaceDetailWithUserMeta>(
+      API_ENDPOINTS.WORKSPACES.DETAIL(workspaceId)
     )
   },
 
-  /**
-   * Delete a workspace. Allowed ONLY if the user is the creator.
-   */
-  async deleteWorkspace(
-    workspaceId: string,
-    userId: string
-  ): Promise<DeleteWorkspaceResponse> {
+  async deleteWorkspace(workspaceId: string): Promise<DeleteWorkspaceResponse> {
     return apiClient.delete<DeleteWorkspaceResponse>(
-      API_ENDPOINTS.WORKSPACES.DELETE(workspaceId),
-      () => mockDb.deleteWorkspace(workspaceId, userId)
+      API_ENDPOINTS.WORKSPACES.DELETE(workspaceId)
     )
   },
 
-  /**
-   * Leave a workspace. Available to any member.
-   */
   async leaveWorkspace(
     workspaceId: string,
     userId: string
   ): Promise<LeaveWorkspaceResponse> {
-    return apiClient.post<LeaveWorkspaceResponse>(
-      `/api/workspaces/${workspaceId}/leave`,
-      { userId },
-      () => mockDb.leaveWorkspace(workspaceId, userId)
+    return apiClient.post<LeaveWorkspaceResponse, { userId: string }>(
+      API_ENDPOINTS.WORKSPACES.LEAVE(workspaceId),
+      { userId }
     )
   },
 }

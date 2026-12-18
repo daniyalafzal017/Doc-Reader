@@ -1,48 +1,128 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { useAuthStore } from '../../../store/useAuthStore'
+import { queryKeys } from '../../../config/queryKeys'
 import { workspaceService } from '../services/workspaceService'
-import type { Workspace, WorkspaceFolder } from '../types'
+import type { PaginationQueryParams } from '../../../types/models'
+import type { CreateFolderPayload, CreateWorkspacePayload } from '../types'
+
+export const useWorkspaces = (params: PaginationQueryParams = { page: 1, limit: 20 }) => {
+  const queryClient = useQueryClient()
+  const { user, isAuthenticated } = useAuthStore()
+
+  const workspacesQuery = useQuery({
+    queryKey: queryKeys.workspaces.list(user?.id, params),
+    queryFn: () => workspaceService.getWorkspaces(params),
+    enabled: isAuthenticated,
+    placeholderData: keepPreviousData,
+  })
+
+  const createWorkspaceMutation = useMutation({
+    mutationFn: (payload: CreateWorkspacePayload) =>
+      workspaceService.createWorkspace(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+    },
+  })
+
+  return {
+    workspaces: workspacesQuery.data?.data || [],
+    pagination: workspacesQuery.data?.pagination,
+    isLoading: workspacesQuery.isLoading,
+    isFetching: workspacesQuery.isFetching,
+    isError: workspacesQuery.isError,
+    error: workspacesQuery.error,
+    refetch: workspacesQuery.refetch,
+    createWorkspace: createWorkspaceMutation.mutateAsync,
+    isCreatingWorkspace: createWorkspaceMutation.isPending,
+  }
+}
+
+export const useWorkspaceFolders = (
+  workspaceId?: string,
+  params: PaginationQueryParams = { page: 1, limit: 20 },
+  enabled = true
+) => {
+  const { isAuthenticated } = useAuthStore()
+
+  const foldersQuery = useQuery({
+    queryKey: queryKeys.folders.byWorkspace(workspaceId, params),
+    queryFn: () => workspaceService.getFolders(workspaceId!, params),
+    enabled: isAuthenticated && Boolean(workspaceId) && enabled,
+    placeholderData: keepPreviousData,
+  })
+
+  return {
+    folders: foldersQuery.data?.data || [],
+    pagination: foldersQuery.data?.pagination,
+    isLoading: foldersQuery.isLoading,
+    isFetching: foldersQuery.isFetching,
+    isError: foldersQuery.isError,
+    error: foldersQuery.error,
+    refetch: foldersQuery.refetch,
+  }
+}
+
+export const useWorkspaceMembers = (
+  workspaceId?: string,
+  params: PaginationQueryParams = { page: 1, limit: 20 },
+  enabled = true
+) => {
+  const { isAuthenticated } = useAuthStore()
+
+  const membersQuery = useQuery({
+    queryKey: queryKeys.workspaces.members(workspaceId, params),
+    queryFn: () => workspaceService.getMembers(workspaceId!, params),
+    enabled: isAuthenticated && Boolean(workspaceId) && enabled,
+    placeholderData: keepPreviousData,
+  })
+
+  return {
+    members: membersQuery.data?.data || [],
+    pagination: membersQuery.data?.pagination,
+    isLoading: membersQuery.isLoading,
+    isFetching: membersQuery.isFetching,
+    isError: membersQuery.isError,
+    error: membersQuery.error,
+    refetch: membersQuery.refetch,
+  }
+}
 
 export const useWorkspace = (workspaceId?: string) => {
   const queryClient = useQueryClient()
+  const { user, isAuthenticated } = useAuthStore()
 
-  // Query: Workspace list
-  const workspacesQuery = useQuery({
-    queryKey: ['workspaces'],
-    queryFn: () => workspaceService.getAllWorkspaces(),
-  })
-
-  // Query: Current workspace detail
   const currentWorkspaceQuery = useQuery({
-    queryKey: ['workspace', workspaceId],
-    queryFn: () => (workspaceId ? workspaceService.getWorkspaceById(workspaceId) : null),
-    enabled: Boolean(workspaceId),
+    queryKey: queryKeys.workspaces.detail(workspaceId, user?.id),
+    queryFn: () => workspaceService.getWorkspaceById(workspaceId!),
+    enabled: isAuthenticated && Boolean(workspaceId),
   })
 
-  // Mutation: Create Folder
   const createFolderMutation = useMutation({
-    mutationFn: (data: { name: string; description: string; isPrivate?: boolean }) => {
+    mutationFn: (data: CreateFolderPayload) => {
       if (!workspaceId) throw new Error('No workspace selected')
       return workspaceService.createFolder(workspaceId, data)
     },
-    onSuccess: (newFolder) => {
-      queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId] })
-      queryClient.invalidateQueries({ queryKey: ['workspaces'] })
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.folders.byWorkspaceAll(workspaceId),
+      })
     },
   })
 
-  // Derived metrics
   const workspace = currentWorkspaceQuery.data || null
-  const totalFiles = workspace
-    ? workspace.folders.reduce((acc, f) => acc + (f.filesCount || f.content?.length || 0), 0)
-    : 0
 
   return {
-    workspaces: workspacesQuery.data || [],
     workspace,
-    isLoading: currentWorkspaceQuery.isLoading || workspacesQuery.isLoading,
+    isLoading: currentWorkspaceQuery.isLoading,
     isError: currentWorkspaceQuery.isError,
     error: currentWorkspaceQuery.error,
-    totalFiles,
+    totalFiles: workspace?.filesCount || 0,
     createFolder: createFolderMutation.mutateAsync,
     isCreatingFolder: createFolderMutation.isPending,
   }

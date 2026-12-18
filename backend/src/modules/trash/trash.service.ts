@@ -1,10 +1,15 @@
 import { cache } from '../../config/redis.js'
 import { deleteObject } from '../../config/storage.js'
+import type { PaginationParams } from '../../shared/types/common.types.js'
+import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { TrashModel } from './trash.model.js'
 
+const DEFAULT_PAGINATION: PaginationParams = { page: 1, limit: 20, offset: 0 }
+
 export const TrashService = {
-  async list(workspaceId = 'ws-1') {
-    return TrashModel.findByWorkspace(workspaceId)
+  async list(workspaceId = 'ws-1', params: PaginationParams = DEFAULT_PAGINATION) {
+    const { items, total } = await TrashModel.findByWorkspace(workspaceId, params)
+    return buildPaginatedResponse(items, total, params.page, params.limit)
   },
 
   async restore(itemId: string) {

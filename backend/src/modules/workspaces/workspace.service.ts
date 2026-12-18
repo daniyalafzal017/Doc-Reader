@@ -1,5 +1,7 @@
 import { cache } from '../../config/redis.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
+import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
+import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { UserModel } from '../users/user.model.js'
 import { WorkspaceModel } from './workspace.model.js'
 import type {
@@ -10,10 +12,18 @@ import type {
   WorkspaceMemberDto,
 } from './workspace.types.js'
 
+const DEFAULT_PAGINATION: PaginationParams = { page: 1, limit: 20, offset: 0 }
+
 export const WorkspaceService = {
-  async listWorkspaces(userId?: string): Promise<WorkspaceDto[]> {
-    const cacheKey = `workspaces:list:${userId || 'all'}`
-    return cache.getOrSet(cacheKey, 30, () => WorkspaceModel.findAll(userId))
+  async listWorkspaces(
+    userId?: string,
+    params: PaginationParams = DEFAULT_PAGINATION
+  ): Promise<PaginatedResponse<WorkspaceDto>> {
+    const cacheKey = `workspaces:list:${userId || 'all'}:p${params.page}:l${params.limit}:s${params.search || ''}`
+    return cache.getOrSet(cacheKey, 30, async () => {
+      const { items, total } = await WorkspaceModel.findAll(userId, params)
+      return buildPaginatedResponse(items, total, params.page, params.limit)
+    })
   },
 
   async getWorkspaceById(workspaceId: string, userId?: string): Promise<WorkspaceDto> {
@@ -56,9 +66,10 @@ export const WorkspaceService = {
 
   async updateWorkspace(
     workspaceId: string,
-    input: UpdateWorkspaceInput
+    input: UpdateWorkspaceInput,
+    userId?: string
   ): Promise<WorkspaceDto> {
-    const updated = await WorkspaceModel.update(workspaceId, input)
+    const updated = await WorkspaceModel.update(workspaceId, input, userId)
     if (!updated) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
     await cache.delByPrefix('workspaces:')
     return updated
@@ -92,15 +103,21 @@ export const WorkspaceService = {
     }
   },
 
-  async listMembers(workspaceId: string): Promise<WorkspaceMemberDto[]> {
-    const cacheKey = `workspaces:members:${workspaceId}`
-    return cache.getOrSet(cacheKey, 30, () => WorkspaceModel.getMembers(workspaceId))
+  async listMembers(
+    workspaceId: string,
+    params: PaginationParams = DEFAULT_PAGINATION
+  ): Promise<PaginatedResponse<WorkspaceMemberDto>> {
+    const cacheKey = `workspaces:members:${workspaceId}:p${params.page}:l${params.limit}:s${params.search || ''}`
+    return cache.getOrSet(cacheKey, 30, async () => {
+      const { items, total } = await WorkspaceModel.getMembers(workspaceId, params)
+      return buildPaginatedResponse(items, total, params.page, params.limit)
+    })
   },
 
   async addMember(
     workspaceId: string,
     input: AddWorkspaceMemberInput
-  ): Promise<WorkspaceMemberDto[]> {
+  ): Promise<PaginatedResponse<WorkspaceMemberDto>> {
     const ws = await WorkspaceModel.findById(workspaceId)
     if (!ws) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
 
@@ -123,17 +140,17 @@ export const WorkspaceService = {
       input.workspaceRole || 'member'
     )
     await cache.delByPrefix('workspaces:')
-    return WorkspaceModel.getMembers(workspaceId)
+    return this.listMembers(workspaceId, DEFAULT_PAGINATION)
   },
 
   async updateMemberRole(
     workspaceId: string,
     userId: string,
     workspaceRole: string
-  ): Promise<WorkspaceMemberDto[]> {
+  ): Promise<PaginatedResponse<WorkspaceMemberDto>> {
     await WorkspaceModel.upsertMember(workspaceId, userId, workspaceRole)
     await cache.delByPrefix('workspaces:')
-    return WorkspaceModel.getMembers(workspaceId)
+    return this.listMembers(workspaceId, DEFAULT_PAGINATION)
   },
 
   async removeMember(workspaceId: string, userId: string): Promise<{ success: boolean }> {

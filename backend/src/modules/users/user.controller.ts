@@ -1,12 +1,13 @@
 import type { Request, Response } from 'express'
 import { UserService } from './user.service.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
+import { parsePagination } from '../../utils/pagination.js'
 import type { UpdateUserProfileInput } from './user.types.js'
 
 export const UserController = {
   list: asyncHandler(async (req: Request, res: Response) => {
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined
-    const users = await UserService.listUsers(q)
+    const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
+    const users = await UserService.listUsers(pagination)
     res.json(users)
   }),
 

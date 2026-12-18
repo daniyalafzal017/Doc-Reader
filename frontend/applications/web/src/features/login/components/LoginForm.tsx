@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ThemeButton, ThemeInput, ThemeAvatar, Switch } from '@packages/library'
-import { Mail, Lock, Sparkles, UserCheck, ShieldCheck, User } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { ThemeButton, ThemeInput, Switch } from '@packages/library'
+import { Mail, Lock, Sparkles, ShieldCheck, User } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
-import { env } from '../../../config/env'
-import { mockDb, MOCK_USERS } from '../../../data/mockDb'
+import { workspaceService } from '../../workspace/services/workspaceService'
+import { queryKeys } from '../../../config/queryKeys'
+import type { Workspace } from '../../../types/models'
 
 interface LoginFormProps {
   loginAsAdmin: boolean
@@ -24,13 +26,9 @@ export const LoginForm: React.FC<LoginFormProps> = ({
   const [rememberMe, setRememberMe] = useState(true)
   const [formError, setFormError] = useState<string | null>(null)
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   const { login, register, isLoading } = useAuth()
-
-  const demoAdminEmail = env.demoAdminEmail || 'admin@intellidocs.local'
-  const adminMockUsers = MOCK_USERS.filter(
-    (u) => u.role === 'admin' || u.role === 'superadmin'
-  )
 
   const handleToggleAdmin = (checked: boolean) => {
     setFormError(null)
@@ -38,26 +36,45 @@ export const LoginForm: React.FC<LoginFormProps> = ({
       setAuthMode('signin')
     }
     onToggleAdmin(checked)
-
-    if (checked) {
-      const matchedUser = mockDb.getUserByEmail(email.trim())
-      const isNonAdminUser =
-        matchedUser && matchedUser.role !== 'admin' && matchedUser.role !== 'superadmin'
-      if (!email.trim() || isNonAdminUser) {
-        setEmail(demoAdminEmail)
-        setPassword('admin123')
-      }
-    } else if (email.trim().toLowerCase() === demoAdminEmail.toLowerCase()) {
-      setEmail('')
-      setPassword('')
-    }
   }
 
-  const handleSelectDemoUser = (userEmail: string, userPass: string) => {
-    setAuthMode('signin')
-    setEmail(userEmail)
-    setPassword(userPass)
-    setFormError(null)
+  const navigateToUserWorkspace = async (
+    userId: string,
+    defaultWorkspace?: Workspace
+  ) => {
+    if (defaultWorkspace) {
+      queryClient.setQueryData(
+        queryKeys.workspaces.detail(defaultWorkspace.id, userId),
+        defaultWorkspace
+      )
+      if (defaultWorkspace.defaultFolderId) {
+        navigate(
+          `/workspaces/${defaultWorkspace.id}/folders/${defaultWorkspace.defaultFolderId}`,
+          { replace: true }
+        )
+        return
+      }
+      navigate(`/workspaces/${defaultWorkspace.id}/overview`, { replace: true })
+      return
+    }
+
+    const res = await workspaceService.getWorkspaces({ page: 1, limit: 20 })
+    queryClient.setQueryData(
+      queryKeys.workspaces.list(userId, { page: 1, limit: 20 }),
+      res
+    )
+    const targetWs = res.data[0]
+    if (!targetWs) {
+      navigate('/manage-workspaces', { replace: true })
+      return
+    }
+    if (targetWs.defaultFolderId) {
+      navigate(`/workspaces/${targetWs.id}/folders/${targetWs.defaultFolderId}`, {
+        replace: true,
+      })
+    } else {
+      navigate(`/workspaces/${targetWs.id}/overview`, { replace: true })
+    }
   }
 
   const handleSubmit = async (e: FormEvent) => {
@@ -79,6 +96,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         setFormError('Password must be at least 8 characters.')
         return
       }
+
       try {
         const response = await register({
           name: name.trim(),
@@ -86,20 +104,14 @@ export const LoginForm: React.FC<LoginFormProps> = ({
           password,
         })
         if (onSuccess) onSuccess()
-        const userWorkspaces = mockDb.getWorkspacesByUserId(response.user.id)
-        const targetWs = userWorkspaces[0] || mockDb.getWorkspaces()[0]
-        const onlyMe = mockDb.getOnlyMeFolder(targetWs)
-        navigate(`/workspaces/${targetWs.id}/folders/${onlyMe.id}`, { replace: true })
+        await navigateToUserWorkspace(response.user.id, response.defaultWorkspace)
       } catch (err: unknown) {
         setFormError(err instanceof Error ? err.message : 'Sign up failed.')
       }
       return
     }
 
-    const isRootDemoAdmin =
-      loginAsAdmin && trimmedEmail.toLowerCase() === demoAdminEmail.toLowerCase()
-
-    if (!password && !isRootDemoAdmin) {
+    if (!password) {
       setFormError('Please enter your password.')
       return
     }
@@ -118,16 +130,13 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         return
       }
 
-      const userWorkspaces = mockDb.getWorkspacesByUserId(response.user.id)
-      const targetWs = userWorkspaces[0] || mockDb.getWorkspaces()[0]
-      const onlyMe = mockDb.getOnlyMeFolder(targetWs)
-      navigate(`/workspaces/${targetWs.id}/folders/${onlyMe.id}`, { replace: true })
+      await navigateToUserWorkspace(response.user.id)
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setFormError(err.message)
-      } else {
-        setFormError('Login failed. Please check your credentials.')
-      }
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'Login failed. Please check your credentials.'
+      )
     }
   }
 
@@ -215,7 +224,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         <ThemeInput
           label="Full Name"
           type="text"
-          placeholder="Jane Doe"
+          placeholder="Enter your full name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           leftIcon={<User className="h-4 w-4" />}
@@ -226,9 +235,9 @@ export const LoginForm: React.FC<LoginFormProps> = ({
 
       {/* Email Input */}
       <ThemeInput
-        label={loginAsAdmin ? 'Admin Account Email' : 'Workspace Email'}
+        label={loginAsAdmin ? 'Admin Account Email' : 'Email Address'}
         type="email"
-        placeholder={loginAsAdmin ? demoAdminEmail : 'alex@company.com'}
+        placeholder="name@company.com"
         value={email}
         onChange={(e) => setEmail(e.target.value)}
         leftIcon={
@@ -247,20 +256,16 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         label="Password"
         type="password"
         placeholder={
-          loginAsAdmin
-            ? 'Enter password (or use demo admin)'
-            : authMode === 'signup'
-              ? 'Minimum 8 characters'
-              : 'Enter your password'
+          authMode === 'signup' ? 'Minimum 8 characters' : 'Enter your password'
         }
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         leftIcon={<Lock className="h-4 w-4" />}
         autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
-        required={!loginAsAdmin}
+        required
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1 text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 text-xs pt-1 text-muted-foreground">
         <label className="flex items-center gap-2 cursor-pointer hover:text-foreground">
           <input
             type="checkbox"
@@ -270,11 +275,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({
           />
           <span>Remember session</span>
         </label>
-        <span className="text-muted-foreground text-[11px]">
-          Default:{' '}
-          <code className="bg-muted px-1.5 py-0.5 rounded text-foreground font-mono">
-            {loginAsAdmin ? 'admin123' : 'Password123!'}
-          </code>
+        <span className="text-[11px] text-muted-foreground">
+          Powered by Neon Auth
         </span>
       </div>
 
@@ -301,93 +303,6 @@ export const LoginForm: React.FC<LoginFormProps> = ({
               ? 'Create Account & Enter Workspace'
               : 'Sign In & Enter Workspace'}
         </ThemeButton>
-      </div>
-
-      {/* Quick Select Demo Accounts */}
-      <div className="pt-3 border-t border-border space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-            <UserCheck className="h-3.5 w-3.5" />
-            {loginAsAdmin ? 'Select Admin Demo Account:' : 'Select Demo Account:'}
-          </span>
-        </div>
-
-        {loginAsAdmin ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleSelectDemoUser(demoAdminEmail, 'admin123')}
-              className={`flex items-center gap-2 p-2 rounded-xl border text-left text-xs transition-all cursor-pointer ${
-                email.toLowerCase() === demoAdminEmail.toLowerCase()
-                  ? 'border-primary bg-primary/10 text-primary font-semibold ring-1 ring-primary/40'
-                  : 'border-border bg-card hover:bg-muted/60 text-foreground'
-              }`}
-              title="Login as Chief Admin Operator (admin)"
-            >
-              <ThemeAvatar name="Chief Admin Operator" size="md" />
-              <div className="min-w-0">
-                <div className="truncate font-semibold text-[11px]">
-                  Chief Admin Operator
-                </div>
-                <div className="text-[10px] text-muted-foreground truncate">
-                  root admin
-                </div>
-              </div>
-            </button>
-
-            {adminMockUsers.map((u) => {
-              const isSelected = email.toLowerCase() === u.email.toLowerCase()
-              return (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => handleSelectDemoUser(u.email, u.password)}
-                  className={`flex items-center gap-2 p-2 rounded-xl border text-left text-xs transition-all cursor-pointer ${
-                    isSelected
-                      ? 'border-primary bg-primary/10 text-primary font-semibold ring-1 ring-primary/40'
-                      : 'border-border bg-card hover:bg-muted/60 text-foreground'
-                  }`}
-                  title={`Login as ${u.name} (${u.role})`}
-                >
-                  <ThemeAvatar src={u.avatar} name={u.name} size="md" />
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold text-[11px]">{u.name}</div>
-                    <div className="text-[10px] text-muted-foreground truncate">
-                      {u.role}
-                    </div>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {MOCK_USERS.slice(0, 4).map((u) => {
-              const isSelected = email.toLowerCase() === u.email.toLowerCase()
-              return (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => handleSelectDemoUser(u.email, u.password)}
-                  className={`flex items-center gap-2 p-2 rounded-xl border text-left text-xs transition-all cursor-pointer ${
-                    isSelected
-                      ? 'border-primary bg-primary/10 text-primary font-semibold ring-1 ring-primary/40'
-                      : 'border-border bg-card hover:bg-muted/60 text-foreground'
-                  }`}
-                  title={`Login as ${u.name} (${u.role})`}
-                >
-                  <ThemeAvatar src={u.avatar} name={u.name} size="md" />
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold text-[11px]">{u.name}</div>
-                    <div className="text-[10px] text-muted-foreground truncate">
-                      {u.role}
-                    </div>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-        )}
       </div>
     </form>
   )

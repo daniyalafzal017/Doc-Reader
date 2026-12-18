@@ -68,8 +68,12 @@ export interface UpdateFileInput {
 
 export interface SearchFilesInput {
   q?: string
+  search?: string
   workspaceId?: string
   folderId?: string
   category?: string
   extension?: string
+  page?: number
+  limit?: number
+  offset?: number
 }

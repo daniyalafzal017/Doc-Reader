@@ -1,5 +1,7 @@
 import { cache } from '../../config/redis.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
+import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
+import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { UserModel } from '../users/user.model.js'
 import { WorkspaceModel } from '../workspaces/workspace.model.js'
 import { FolderModel } from './folder.model.js'
@@ -12,15 +14,23 @@ import type {
   UpdateFolderInput,
 } from './folder.types.js'
 
+const DEFAULT_PAGINATION: PaginationParams = { page: 1, limit: 20, offset: 0 }
+
 export const FolderService = {
   async listByWorkspace(
     workspaceId: string,
-    currentUserId?: string
-  ): Promise<FolderDto[]> {
-    const key = `folders:ws:${workspaceId}:${currentUserId || 'anon'}`
-    return cache.getOrSet(key, 30, () =>
-      FolderModel.findByWorkspaceId(workspaceId, currentUserId)
-    )
+    currentUserId?: string,
+    params: PaginationParams = DEFAULT_PAGINATION
+  ): Promise<PaginatedResponse<FolderDto>> {
+    const key = `folders:ws:${workspaceId}:${currentUserId || 'anon'}:p${params.page}:l${params.limit}:s${params.search || ''}`
+    return cache.getOrSet(key, 30, async () => {
+      const { items, total } = await FolderModel.findByWorkspaceId(
+        workspaceId,
+        currentUserId,
+        params
+      )
+      return buildPaginatedResponse(items, total, params.page, params.limit)
+    })
   },
 
   async getById(folderId: string, currentUserId?: string): Promise<FolderDto> {
@@ -87,14 +97,26 @@ export const FolderService = {
     return { success: true, id: folderId }
   },
 
-  async listDocuments(folderId: string): Promise<FolderDocumentSummaryDto[]> {
-    const key = `folders:docs:${folderId}`
-    return cache.getOrSet(key, 20, () => FolderModel.findDocuments(folderId))
+  async listDocuments(
+    folderId: string,
+    params: PaginationParams = DEFAULT_PAGINATION
+  ): Promise<PaginatedResponse<FolderDocumentSummaryDto>> {
+    const key = `folders:docs:${folderId}:p${params.page}:l${params.limit}:s${params.search || ''}`
+    return cache.getOrSet(key, 20, async () => {
+      const { items, total } = await FolderModel.findDocuments(folderId, params)
+      return buildPaginatedResponse(items, total, params.page, params.limit)
+    })
   },
 
-  async listMembers(folderId: string): Promise<FolderMemberDto[]> {
-    const key = `folders:members:${folderId}`
-    return cache.getOrSet(key, 30, () => FolderModel.findMembers(folderId))
+  async listMembers(
+    folderId: string,
+    params: PaginationParams = DEFAULT_PAGINATION
+  ): Promise<PaginatedResponse<FolderMemberDto>> {
+    const key = `folders:members:${folderId}:p${params.page}:l${params.limit}:s${params.search || ''}`
+    return cache.getOrSet(key, 30, async () => {
+      const { items, total } = await FolderModel.findMembers(folderId, params)
+      return buildPaginatedResponse(items, total, params.page, params.limit)
+    })
   },
 
   async addMember(

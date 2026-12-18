@@ -3,7 +3,7 @@ import type {
   WorkspaceMember,
   WorkspaceFolder,
   WorkspaceColorTheme,
-} from '../../../data/mockDb'
+} from '../../../types/models'
 
 export type { Workspace, WorkspaceMember, WorkspaceFolder, WorkspaceColorTheme }
 
@@ -11,12 +11,11 @@ export interface CreateWorkspacePayload {
   name: string
   description?: string
   plan?: string
+  iconName?: 'Layers' | 'Sparkles' | 'ShieldCheck'
 }
 
-export interface WorkspaceMetrics {
-  totalFolders: number
-  totalFiles: number
-  storageUsedBytes: number
-  storageQuotaBytes: number
-  complianceStatus: string
+export interface CreateFolderPayload {
+  name: string
+  description?: string
+  isPrivate?: boolean
 }

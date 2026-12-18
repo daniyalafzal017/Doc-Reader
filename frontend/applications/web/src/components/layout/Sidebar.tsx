@@ -1,23 +1,37 @@
-import { type FC, useState, useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { type FC, type FormEvent, useState, useEffect } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Logo,
   ThemeButton,
+  ThemeInput,
   ThemeAvatar,
   LogoutConfirmationDialog,
   Accordion,
   AccordionItem,
   AccordionTrigger,
   AccordionContent,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+  Switch,
+  Spinner,
   cn,
-} from "@packages/library";
-import { useAuthStore } from "../../store/useAuthStore";
+} from '@packages/library'
+import { useAuthStore } from '../../store/useAuthStore'
+import { useAuth } from '../../features/login/hooks/useAuth'
 import {
-  WORKSPACES,
-  getOnlyMeFolder,
-  mockDb,
-  type WorkspaceFolder,
-} from "../../data/workspaces";
+  useWorkspaceFolders,
+  useWorkspaces,
+} from '../../features/workspace/hooks/useWorkspace'
+import { workspaceService } from '../../features/workspace/services/workspaceService'
+import { useStorage } from '../../features/storage/hooks/useStorage'
+import { useTrash } from '../../features/trash/hooks/useTrash'
+import { queryKeys } from '../../config/queryKeys'
+import type { WorkspaceFolder } from '../../types/models'
 import {
   Layers,
   Sparkles,
@@ -31,72 +45,261 @@ import {
   LogOut,
   Plus,
   Lock,
-} from "lucide-react";
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react'
 
 interface SidebarProps {
-  onCloseMobile?: () => void;
-  onToggleCollapse?: () => void;
-  isCollapsed?: boolean;
+  onCloseMobile?: () => void
+  onToggleCollapse?: () => void
+  isCollapsed?: boolean
+}
+
+interface SidebarWorkspaceFoldersProps {
+  workspaceId: string
+  isOpen: boolean
+  currentWorkspaceId: string | null
+  currentFolderId: string | null
+  onSelectFolder: (workspaceId: string, folder: WorkspaceFolder) => void
+  onAddFolder: (workspaceId: string) => void
+}
+
+const SidebarWorkspaceFolders: FC<SidebarWorkspaceFoldersProps> = ({
+  workspaceId,
+  isOpen,
+  currentWorkspaceId,
+  currentFolderId,
+  onSelectFolder,
+  onAddFolder,
+}) => {
+  const [folderPage, setFolderPage] = useState(1)
+  const { folders, pagination, isLoading } = useWorkspaceFolders(
+    workspaceId,
+    { page: folderPage, limit: 15 },
+    isOpen
+  )
+
+  return (
+    <div className="space-y-0.5 pl-2 border-l-2 border-border/60 ml-3">
+      {isLoading ? (
+        <div className="flex items-center gap-2 px-2.5 py-2 text-[11px] text-muted-foreground">
+          <Spinner size="sm" />
+          <span>Loading folders...</span>
+        </div>
+      ) : (
+        folders.map((folder) => {
+          const isFolderActive =
+            currentWorkspaceId === workspaceId && currentFolderId === folder.id
+
+          return (
+            <button
+              key={folder.id}
+              onClick={() => onSelectFolder(workspaceId, folder)}
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group ${
+                isFolderActive
+                  ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {folder.isPrivate ? (
+                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Folder className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="truncate text-left">{folder.name}</span>
+                {folder.isPrivate && (
+                  <span
+                    className={`text-[9px] px-1 py-0.2 rounded font-semibold uppercase tracking-wider ${
+                      isFolderActive
+                        ? 'bg-primary-foreground/20 text-primary-foreground'
+                        : 'bg-muted text-muted-foreground border border-border/60'
+                    }`}
+                  >
+                    Private
+                  </span>
+                )}
+              </div>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded shrink-0 ml-1.5 font-medium ${
+                  isFolderActive
+                    ? 'bg-primary-foreground/20 text-primary-foreground'
+                    : 'text-muted-foreground bg-muted/60'
+                }`}
+              >
+                {folder.filesCount}
+              </span>
+            </button>
+          )
+        })
+      )}
+
+      {pagination && pagination.totalPages > 1 && (
+        <div className="flex items-center justify-between px-2 py-1 text-[10px] text-muted-foreground">
+          <button
+            type="button"
+            disabled={!pagination.hasPrevPage}
+            onClick={() => setFolderPage((p) => Math.max(1, p - 1))}
+            className="inline-flex items-center gap-0.5 hover:text-foreground disabled:opacity-40"
+          >
+            <ChevronLeft className="h-3 w-3" /> Prev
+          </button>
+          <span>
+            {pagination.page}/{pagination.totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={!pagination.hasNextPage}
+            onClick={() => setFolderPage((p) => p + 1)}
+            className="inline-flex items-center gap-0.5 hover:text-foreground disabled:opacity-40"
+          >
+            Next <ChevronRight className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+
+      <button
+        onClick={() => onAddFolder(workspaceId)}
+        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
+      >
+        <Plus className="h-3 w-3" />
+        <span className="text-[11px]">Add Folder</span>
+      </button>
+    </div>
+  )
 }
 
 export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
-  const { user, logout } = useAuthStore();
-  const location = useLocation();
-  const navigate = useNavigate();
+  const { user } = useAuthStore()
+  const { logout } = useAuth()
+  const [wsPage, setWsPage] = useState(1)
+  const {
+    workspaces,
+    pagination: workspacesPagination,
+    createWorkspace,
+    isCreatingWorkspace,
+  } = useWorkspaces({ page: wsPage, limit: 15 })
+  const queryClient = useQueryClient()
+  const location = useLocation()
+  const navigate = useNavigate()
 
-  // Match /workspaces/:workspaceId(/folders/:folderId)?
   const wsMatch = location.pathname.match(
-    /^\/workspaces\/([^/]+)(?:\/folders\/([^/]+))?/,
-  );
-  const currentWorkspaceId = wsMatch ? wsMatch[1] : null;
-  const currentFolderId = wsMatch ? wsMatch[2] : null;
+    /^\/workspaces\/([^/]+)(?:\/folders\/([^/]+))?/
+  )
+  const currentWorkspaceId = wsMatch ? wsMatch[1] : null
+  const currentFolderId = wsMatch ? wsMatch[2] : null
 
-  // User's accessible workspaces
-  const userWorkspaces = user?.id ? mockDb.getWorkspacesByUserId(user.id) : [];
-  const effectiveWorkspaces =
-    userWorkspaces.length > 0 ? userWorkspaces : WORKSPACES;
+  const activeWorkspace =
+    workspaces.find((w) => w.id === currentWorkspaceId) || workspaces[0]
+  const { metrics } = useStorage(activeWorkspace?.id)
+  const { items: trashItems, pagination: trashPagination } = useTrash(
+    activeWorkspace?.id,
+    { page: 1, limit: 1 }
+  )
 
-  // Route matches for bottom items
-  const isMeetingsActive = location.pathname.startsWith("/meetings");
-  const isManageWorkspacesActive = location.pathname.startsWith("/manage-workspaces");
-  const isTrashActive = location.pathname.startsWith("/trash");
-  const isSettingsActive = location.pathname.startsWith("/settings");
-  const isStorageActive = location.pathname.startsWith("/storage");
+  const isMeetingsActive = location.pathname.startsWith('/meetings')
+  const isManageWorkspacesActive = location.pathname.startsWith('/manage-workspaces')
+  const isTrashActive = location.pathname.startsWith('/trash')
+  const isSettingsActive = location.pathname.startsWith('/settings')
+  const isStorageActive = location.pathname.startsWith('/storage')
 
   const [openWorkspaceAccordion, setOpenWorkspaceAccordion] = useState<string>(
-    currentWorkspaceId || effectiveWorkspaces[0]?.id || "ws-1",
-  );
-  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+    currentWorkspaceId || workspaces[0]?.id || ''
+  )
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
+
+  // New Workspace modal
+  const [showNewWorkspaceModal, setShowNewWorkspaceModal] = useState(false)
+  const [newWsName, setNewWsName] = useState('')
+  const [newWsDescription, setNewWsDescription] = useState('')
+
+  // New Folder modal
+  const [newFolderWsId, setNewFolderWsId] = useState<string | null>(null)
+  const [newFolderName, setNewFolderName] = useState('')
+  const [newFolderDescription, setNewFolderDescription] = useState('')
+  const [newFolderPrivate, setNewFolderPrivate] = useState(false)
+  const [isCreatingFolder, setIsCreatingFolder] = useState(false)
 
   useEffect(() => {
     if (currentWorkspaceId) {
-      setOpenWorkspaceAccordion(currentWorkspaceId);
+      setOpenWorkspaceAccordion(currentWorkspaceId)
+    } else if (!openWorkspaceAccordion && workspaces[0]?.id) {
+      setOpenWorkspaceAccordion(workspaces[0].id)
     }
-  }, [currentWorkspaceId]);
+  }, [currentWorkspaceId, workspaces, openWorkspaceAccordion])
 
   const handleSelectWorkspace = (workspaceId: string) => {
-    const ws =
-      effectiveWorkspaces.find((w) => w.id === workspaceId) ||
-      effectiveWorkspaces[0];
-    const onlyMe = getOnlyMeFolder(ws);
-    navigate(`/workspaces/${workspaceId}/folders/${onlyMe.id}`);
-    if (onCloseMobile) onCloseMobile();
-  };
+    const ws = workspaces.find((w) => w.id === workspaceId)
+    if (ws?.defaultFolderId) {
+      navigate(`/workspaces/${workspaceId}/folders/${ws.defaultFolderId}`)
+    } else {
+      navigate(`/workspaces/${workspaceId}/overview`)
+    }
+    if (onCloseMobile) onCloseMobile()
+  }
 
   const handleSelectFolder = (workspaceId: string, folder: WorkspaceFolder) => {
-    navigate(`/workspaces/${workspaceId}/folders/${folder.id}`);
-    if (onCloseMobile) onCloseMobile();
-  };
+    navigate(`/workspaces/${workspaceId}/folders/${folder.id}`)
+    if (onCloseMobile) onCloseMobile()
+  }
 
   const handleNav = (path: string) => {
-    navigate(path);
-    if (onCloseMobile) onCloseMobile();
-  };
+    navigate(path)
+    if (onCloseMobile) onCloseMobile()
+  }
 
-  const handleLogout = () => {
-    logout();
-    navigate("/login");
-  };
+  const handleLogout = async () => {
+    await logout()
+    navigate('/login', { replace: true })
+  }
+
+  const handleCreateWorkspaceSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!newWsName.trim()) return
+    const created = await createWorkspace({
+      name: newWsName.trim(),
+      description: newWsDescription.trim(),
+    })
+    setShowNewWorkspaceModal(false)
+    setNewWsName('')
+    setNewWsDescription('')
+    if (created.defaultFolderId) {
+      navigate(`/workspaces/${created.id}/folders/${created.defaultFolderId}`)
+    } else {
+      navigate(`/workspaces/${created.id}/overview`)
+    }
+    if (onCloseMobile) onCloseMobile()
+  }
+
+  const handleCreateFolderSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!newFolderWsId || !newFolderName.trim()) return
+    setIsCreatingFolder(true)
+    try {
+      const created = await workspaceService.createFolder(newFolderWsId, {
+        name: newFolderName.trim(),
+        description: newFolderDescription.trim(),
+        isPrivate: newFolderPrivate,
+      })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.folders.byWorkspaceAll(newFolderWsId),
+      })
+      const targetWs = newFolderWsId
+      setNewFolderWsId(null)
+      setNewFolderName('')
+      setNewFolderDescription('')
+      setNewFolderPrivate(false)
+      navigate(`/workspaces/${targetWs}/folders/${created.id}`)
+      if (onCloseMobile) onCloseMobile()
+    } finally {
+      setIsCreatingFolder(false)
+    }
+  }
+
+  const storagePct = metrics ? Math.min(100, Math.max(0, metrics.percentageUsed)) : 0
+  const workspacesCountBadge = workspacesPagination?.total ?? workspaces.length
+  const trashCountBadge = trashPagination?.total ?? trashItems.length
 
   return (
     <aside className="w-full h-full bg-card flex flex-col justify-between select-none overflow-hidden border-r border-border">
@@ -105,7 +308,6 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
         <div className="h-16 px-5 border-b border-border flex items-center justify-between shrink-0">
           <Logo size="sm" showSubtitle subtitleText="Workspace Platform" />
 
-          {/* Close button on mobile */}
           {onCloseMobile && (
             <button
               onClick={onCloseMobile}
@@ -120,13 +322,13 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
         {/* Section Header: Workspaces */}
         <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
           <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-            <div className="h-4 w-4 rounded-md from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center text-white shadow-xs">
+            <div className="h-4 w-4 rounded-md bg-primary/15 text-primary flex items-center justify-center shadow-xs">
               <Layers className="h-2.5 w-2.5" />
             </div>
             Workspaces
           </span>
           <button
-            onClick={() => alert("New Workspace creation modal")}
+            onClick={() => setShowNewWorkspaceModal(true)}
             className="text-[11px] font-semibold text-muted-foreground hover:text-foreground flex items-center gap-0.5 transition-colors"
             title="Create Workspace"
           >
@@ -135,151 +337,137 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
           </button>
         </div>
 
-        {/* Workspaces Accordion Navigation Area - Scrollable */}
+        {/* Workspaces Accordion Navigation Area */}
         <div className="px-3 flex-1 overflow-y-auto min-h-0 custom-scrollbar scrollbar-thin scrollbar-thumb-border/40 scrollbar-track-transparent space-y-1">
-          <Accordion
-            type="single"
-            collapsible
-            value={openWorkspaceAccordion}
-            onValueChange={(val) => setOpenWorkspaceAccordion(val || "")}
-            className="space-y-1.5"
-          >
-            {effectiveWorkspaces.map((ws) => {
-              const isWsCurrent = currentWorkspaceId === ws.id;
-              const WsIcon =
-                ws.iconName === "Sparkles"
-                  ? Sparkles
-                  : ws.iconName === "ShieldCheck"
-                    ? ShieldCheck
-                    : Layers;
+          {workspaces.length === 0 ? (
+            <div className="p-3 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground space-y-2">
+              <p>No workspaces yet.</p>
+              <ThemeButton
+                size="sm"
+                variant="outline"
+                className="w-full text-xs"
+                onClick={() => setShowNewWorkspaceModal(true)}
+              >
+                Create Workspace
+              </ThemeButton>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Accordion
+                type="single"
+                collapsible
+                value={openWorkspaceAccordion}
+                onValueChange={(val) => setOpenWorkspaceAccordion(val || '')}
+                className="space-y-1.5"
+              >
+                {workspaces.map((ws) => {
+                  const isWsCurrent = currentWorkspaceId === ws.id
+                  const isWsOpen = openWorkspaceAccordion === ws.id
+                  const WsIcon =
+                    ws.iconName === 'Sparkles'
+                      ? Sparkles
+                      : ws.iconName === 'ShieldCheck'
+                        ? ShieldCheck
+                        : Layers
 
-              return (
-                <AccordionItem
-                  key={ws.id}
-                  value={ws.id}
-                  className={cn(
-                    "rounded-xl border transition-all overflow-hidden",
-                    isWsCurrent
-                      ? "border-border bg-card shadow-xs"
-                      : "border-border/60 bg-muted/40 hover:bg-muted/70 hover:border-border",
-                  )}
-                >
-                  <AccordionTrigger className="px-3 py-2.5 hover:bg-muted/40 transition-colors">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleSelectWorkspace(ws.id);
-                        }}
-                        className={cn(
-                          "h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-all cursor-pointer text-white shadow-sm",
-                          ws.color.gradient,
-                          isWsCurrent
-                            ? `${ws.color.activeGlow} scale-105`
-                            : "opacity-90 hover:opacity-100 hover:scale-102",
-                        )}
-                        title={`Open ${ws.name}`}
-                      >
-                        <WsIcon className="h-3.5 w-3.5 text-white stroke-[2.2]" />
-                      </div>
-                      <div className="flex flex-col min-w-0 text-left">
-                        <span
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleSelectWorkspace(ws.id);
-                          }}
-                          className="text-xs font-bold truncate transition-colors text-foreground hover:underline cursor-pointer"
-                        >
-                          {ws.name}
-                        </span>
-                        <span className="text-[10px] text-muted-foreground truncate">
-                          {ws.folders.length} folders
-                        </span>
-                      </div>
-                    </div>
-                  </AccordionTrigger>
-
-                  <AccordionContent className="px-2 pt-0.5 pb-2">
-                    <div className="space-y-0.5 pl-2 border-l-2 border-border/60 ml-3">
-                      {ws.folders.map((folder) => {
-                        const isFolderActive =
-                          currentWorkspaceId === ws.id &&
-                          currentFolderId === folder.id;
-
-                        return (
-                          <button
-                            key={folder.id}
-                            onClick={() => handleSelectFolder(ws.id, folder)}
-                            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group ${
-                              isFolderActive
-                                ? "bg-primary text-primary-foreground font-semibold shadow-sm"
-                                : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-                            }`}
+                  return (
+                    <AccordionItem
+                      key={ws.id}
+                      value={ws.id}
+                      className={cn(
+                        'rounded-xl border transition-all overflow-hidden',
+                        isWsCurrent
+                          ? 'border-border bg-card shadow-xs'
+                          : 'border-border/60 bg-muted/40 hover:bg-muted/70 hover:border-border'
+                      )}
+                    >
+                      <AccordionTrigger className="px-3 py-2.5 hover:bg-muted/40 transition-colors">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleSelectWorkspace(ws.id)
+                            }}
+                            className={cn(
+                              'h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-all cursor-pointer text-white shadow-sm',
+                              ws.color.gradient,
+                              isWsCurrent
+                                ? `${ws.color.activeGlow} scale-105`
+                                : 'opacity-90 hover:opacity-100 hover:scale-102'
+                            )}
+                            title={`Open ${ws.name}`}
                           >
-                            <div className="flex items-center gap-2 min-w-0">
-                              {folder.isPrivate ? (
-                                <Lock className="h-3.5 w-3.5 shrink-0" />
-                              ) : (
-                                <Folder className="h-3.5 w-3.5 shrink-0" />
-                              )}
-                              <span className="truncate text-left">
-                                {folder.name}
-                              </span>
-                              {folder.isPrivate && (
-                                <span
-                                  className={`text-[9px] px-1 py-0.2 rounded font-semibold uppercase tracking-wider ${
-                                    isFolderActive
-                                      ? "bg-white/20 text-white"
-                                      : "bg-muted text-muted-foreground border border-border/60"
-                                  }`}
-                                >
-                                  Private
-                                </span>
-                              )}
-                            </div>
+                            <WsIcon className="h-3.5 w-3.5 text-white stroke-[2.2]" />
+                          </div>
+                          <div className="flex flex-col min-w-0 text-left">
                             <span
-                              className={`text-[10px] px-1.5 py-0.2 rounded shrink-0 ml-1.5 font-medium ${
-                                isFolderActive
-                                  ? "bg-white/20 text-white"
-                                  : "text-muted-foreground bg-muted/60"
-                              }`}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleSelectWorkspace(ws.id)
+                              }}
+                              className="text-xs font-bold truncate transition-colors text-foreground hover:underline cursor-pointer"
                             >
-                              {folder.filesCount}
+                              {ws.name}
                             </span>
-                          </button>
-                        );
-                      })}
+                            <span className="text-[10px] text-muted-foreground truncate">
+                              {ws.foldersCount} folder{ws.foldersCount === 1 ? '' : 's'}
+                            </span>
+                          </div>
+                        </div>
+                      </AccordionTrigger>
 
-                      {/* Quick Add Folder inside this workspace */}
-                      <button
-                        onClick={() =>
-                          alert(`Add Folder triggered in ${ws.name}`)
-                        }
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-                      >
-                        <Plus className="h-3 w-3" />
-                        <span className="text-[11px]">Add Folder</span>
-                      </button>
-                    </div>
-                  </AccordionContent>
-                </AccordionItem>
-              );
-            })}
-          </Accordion>
+                      <AccordionContent className="px-2 pt-0.5 pb-2">
+                        <SidebarWorkspaceFolders
+                          workspaceId={ws.id}
+                          isOpen={isWsOpen}
+                          currentWorkspaceId={currentWorkspaceId}
+                          currentFolderId={currentFolderId}
+                          onSelectFolder={handleSelectFolder}
+                          onAddFolder={(workspaceId) => setNewFolderWsId(workspaceId)}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+                  )
+                })}
+              </Accordion>
+
+              {workspacesPagination && workspacesPagination.totalPages > 1 && (
+                <div className="flex items-center justify-between px-2 py-1 text-[10px] text-muted-foreground">
+                  <button
+                    type="button"
+                    disabled={!workspacesPagination.hasPrevPage}
+                    onClick={() => setWsPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-0.5 hover:text-foreground disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3 w-3" /> Prev
+                  </button>
+                  <span>
+                    Page {workspacesPagination.page} of {workspacesPagination.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!workspacesPagination.hasNextPage}
+                    onClick={() => setWsPage((p) => p + 1)}
+                    className="inline-flex items-center gap-0.5 hover:text-foreground disabled:opacity-40"
+                  >
+                    Next <ChevronRight className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Bottom Section: Storage, Meeting, Trash, Settings & User Info */}
+      {/* Bottom Section */}
       <div className="p-3 border-t border-border space-y-2 shrink-0 bg-card">
-        {/* Navigation Items: Meetings, Trash, Settings */}
         <div className="space-y-0.5">
-          {/* Meeting Option */}
           <button
-            onClick={() => handleNav("/meetings")}
+            onClick={() => handleNav('/meetings')}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
               isMeetingsActive
-                ? "bg-primary text-primary-foreground font-semibold shadow-sm"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -289,21 +477,20 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
             <span
               className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                 isMeetingsActive
-                  ? "bg-white/20 text-white"
-                  : "bg-muted text-muted-foreground"
+                  ? 'bg-primary-foreground/20 text-primary-foreground'
+                  : 'bg-muted text-muted-foreground'
               }`}
             >
               Live
             </span>
           </button>
 
-          {/* Manage Workspaces */}
           <button
-            onClick={() => handleNav("/manage-workspaces")}
+            onClick={() => handleNav('/manage-workspaces')}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
               isManageWorkspacesActive
-                ? "bg-primary text-primary-foreground font-semibold shadow-sm"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -313,21 +500,20 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
             <span
               className={`text-[10px] px-1.5 py-0.2 rounded font-medium ${
                 isManageWorkspacesActive
-                  ? "bg-white/20 text-white"
-                  : "text-muted-foreground bg-muted/60"
+                  ? 'bg-primary-foreground/20 text-primary-foreground'
+                  : 'text-muted-foreground bg-muted/60'
               }`}
             >
-              {effectiveWorkspaces.length}
+              {workspacesCountBadge}
             </span>
           </button>
 
-          {/* Trash */}
           <button
-            onClick={() => handleNav("/trash")}
+            onClick={() => handleNav('/trash')}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
               isTrashActive
-                ? "bg-primary text-primary-foreground font-semibold shadow-sm"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -337,21 +523,20 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
             <span
               className={`text-[10px] px-1.5 py-0.2 rounded font-medium ${
                 isTrashActive
-                  ? "bg-white/20 text-white"
-                  : "text-muted-foreground bg-muted/60"
+                  ? 'bg-primary-foreground/20 text-primary-foreground'
+                  : 'text-muted-foreground bg-muted/60'
               }`}
             >
-              2
+              {trashCountBadge}
             </span>
           </button>
 
-          {/* Settings */}
           <button
-            onClick={() => handleNav("/settings")}
+            onClick={() => handleNav('/settings')}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
               isSettingsActive
-                ? "bg-primary text-primary-foreground font-semibold shadow-sm"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -361,13 +546,13 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
           </button>
         </div>
 
-        {/* Storage Usage Widget - Clickable to open Storage Page */}
+        {/* Storage Usage Widget */}
         <div
-          onClick={() => handleNav("/storage")}
+          onClick={() => handleNav('/storage')}
           className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
             isStorageActive
-              ? "border-border bg-muted ring-1 ring-border"
-              : "border-border bg-card hover:bg-muted/50"
+              ? 'border-border bg-muted ring-1 ring-border'
+              : 'border-border bg-card hover:bg-muted/50'
           }`}
           title="View detailed storage breakdown"
         >
@@ -377,13 +562,15 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
               Storage Usage
             </span>
             <span className="text-[10px] font-bold text-muted-foreground">
-              12.4 / 50 GB
+              {metrics
+                ? `${metrics.usedFormatted} / ${metrics.quotaFormatted}`
+                : '0 B / 50 GB'}
             </span>
           </div>
           <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
             <div
               className="h-full bg-primary rounded-full transition-all duration-300"
-              style={{ width: "25%" }}
+              style={{ width: `${storagePct}%` }}
             />
           </div>
         </div>
@@ -393,15 +580,15 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
           <div className="flex items-center gap-2.5 min-w-0">
             <ThemeAvatar
               src={user?.avatar}
-              name={user?.name || "Alex River"}
+              name={user?.name || 'User'}
               size="lg"
             />
             <div className="flex flex-col min-w-0">
               <span className="text-xs font-bold text-foreground truncate">
-                {user?.name || "Alex River"}
+                {user?.name || 'User'}
               </span>
               <span className="text-[10px] text-muted-foreground truncate">
-                {user?.designation || user?.email || "alex@company.com"}
+                {user?.designation || user?.email || ''}
               </span>
             </div>
           </div>
@@ -418,17 +605,135 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
         </div>
       </div>
 
-      {/* Reusable Logout Confirmation Dialog */}
+      {/* Logout Confirmation Dialog */}
       <LogoutConfirmationDialog
         isOpen={showLogoutConfirm}
         onClose={() => setShowLogoutConfirm(false)}
         onConfirm={() => {
-          setShowLogoutConfirm(false);
-          handleLogout();
+          setShowLogoutConfirm(false)
+          void handleLogout()
         }}
         userName={user?.name}
         userEmail={user?.email}
       />
+
+      {/* Create Workspace Dialog */}
+      <Dialog.Root
+        open={showNewWorkspaceModal}
+        onOpenChange={setShowNewWorkspaceModal}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay />
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Create Workspace</DialogTitle>
+              <DialogDescription>
+                Create a new workspace with its own folders and collaborators.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleCreateWorkspaceSubmit} className="space-y-4">
+              <ThemeInput
+                label="Workspace Name"
+                placeholder="e.g. Engineering Docs"
+                value={newWsName}
+                onChange={(e) => setNewWsName(e.target.value)}
+                required
+              />
+              <ThemeInput
+                label="Description"
+                placeholder="Short workspace summary"
+                value={newWsDescription}
+                onChange={(e) => setNewWsDescription(e.target.value)}
+              />
+              <DialogFooter>
+                <ThemeButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowNewWorkspaceModal(false)}
+                >
+                  Cancel
+                </ThemeButton>
+                <ThemeButton
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  isLoading={isCreatingWorkspace}
+                >
+                  Create
+                </ThemeButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Create Folder Dialog */}
+      <Dialog.Root
+        open={Boolean(newFolderWsId)}
+        onOpenChange={(open) => {
+          if (!open) setNewFolderWsId(null)
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay />
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Create Folder</DialogTitle>
+              <DialogDescription>
+                Add a new folder inside this workspace.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleCreateFolderSubmit} className="space-y-4">
+              <ThemeInput
+                label="Folder Name"
+                placeholder="e.g. Design Assets"
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                required
+              />
+              <ThemeInput
+                label="Description"
+                placeholder="Folder description"
+                value={newFolderDescription}
+                onChange={(e) => setNewFolderDescription(e.target.value)}
+              />
+              <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 p-3">
+                <div>
+                  <div className="text-xs font-semibold text-foreground">
+                    Private Folder
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Only invited collaborators can access
+                  </div>
+                </div>
+                <Switch
+                  checked={newFolderPrivate}
+                  onCheckedChange={setNewFolderPrivate}
+                />
+              </div>
+              <DialogFooter>
+                <ThemeButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setNewFolderWsId(null)}
+                >
+                  Cancel
+                </ThemeButton>
+                <ThemeButton
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  isLoading={isCreatingFolder}
+                >
+                  Create Folder
+                </ThemeButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog.Portal>
+      </Dialog.Root>
     </aside>
-  );
-};
+  )
+}
