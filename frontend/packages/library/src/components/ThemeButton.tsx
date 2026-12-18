@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Button, type ButtonProps } from './ui/Button'
+import { Button, type ButtonProps } from './ui/button'
 import { Loader2 } from 'lucide-react'
 import { cn } from '../utils/cn'
 

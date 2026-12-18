@@ -10,7 +10,7 @@ The frontend follows the pnpm workspace monorepo pattern (modelled after modern 
 
 ```
 frontend/
-├── package.json                    # Root workspace runner: user:dev, admin:dev, user:build, admin:build
+├── package.json                    # Root workspace runner: dev, build, preview, typecheck
 ├── pnpm-workspace.yaml             # Declares packages/* and applications/*
 │
 ├── packages/
@@ -31,33 +31,21 @@ frontend/
 │       │   └── index.ts            # Public exports consumed by applications
 │
 └── applications/
-    ├── user/                       # User Persona Application (Port 5173)
-    │   ├── package.json            # @applications/user
-    │   ├── vite.config.ts          # Server port: 5173
-    │   ├── .env & .env.example
-    │   └── src/
-    │       ├── app.css             # Imports @packages/library/src/styles/app.css
-    │       ├── config/             # env.ts, queryClient.ts
-    │       ├── store/              # Zustand stores: useAuthStore.ts, useUIStore.ts
-    │       └── features/           # Feature-based folders!
-    │           └── login/          # Login feature
-    │               ├── components/ # UserLoginForm.tsx
-    │               ├── hooks/      # useUserAuth.ts (React Query mutation)
-    │               └── pages/      # UserLoginPage.tsx
-    │
-    └── admin/                      # Admin Persona Application (Port 5174)
-        ├── package.json            # @applications/admin
-        ├── vite.config.ts          # Server port: 5174
+    └── web/                        # Unified User & Admin Application (Port 5173)
+        ├── package.json            # @applications/web
+        ├── vite.config.ts          # Server port: 5173
         ├── .env & .env.example
         └── src/
             ├── app.css             # Imports @packages/library/src/styles/app.css
             ├── config/             # env.ts, queryClient.ts
             ├── store/              # Zustand stores: useAuthStore.ts, useUIStore.ts
             └── features/           # Feature-based folders!
-                └── login/          # Login feature
-                    ├── components/ # AdminLoginForm.tsx
-                    ├── hooks/      # useAdminAuth.ts (React Query mutation)
-                    └── pages/      # AdminLoginPage.tsx
+                ├── login/          # Unified Login feature (User & Admin toggle)
+                │   ├── components/ # LoginForm.tsx
+                │   ├── hooks/      # useAuth.ts (React Query mutation)
+                │   └── pages/      # LoginPage.tsx
+                ├── admin/          # Admin Control Center feature (/admin)
+                └── ...             # workspaces, folders, meetings, storage, trash, settings
 ```
 
 ---
@@ -94,7 +82,7 @@ frontend/
 
 ## ⚡ Rule 3: Feature-Based Folder Conventions Inside Applications
 
-Inside both `applications/user/src/features/` and `applications/admin/src/features/`:
+Inside `applications/web/src/features/`:
 - Create a folder for each distinct feature (e.g. `login`, `spaces`, `folders`, `ai-assistant`, `telemetry`, `llm-keys`).
 - Each feature folder contains:
   - `components/` - Feature-specific UI elements.
@@ -120,9 +108,8 @@ Inside both `applications/user/src/features/` and `applications/admin/src/featur
 
 ---
 
-## 🚀 Running Applications on Different Ports
+## 🚀 Running the Unified Frontend Application
 
-- **User Application**: Port `5173` -> `pnpm run user:dev`
-- **Admin Application**: Port `5174` -> `pnpm run admin:dev`
-- **Both Concurrently**: `pnpm run dev`
+- **Unified Application (User & Admin)**: Port `5173` -> `pnpm run dev`
+- **Production Build**: `pnpm run build`
 

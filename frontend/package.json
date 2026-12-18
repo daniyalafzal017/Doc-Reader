@@ -4,12 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "user:dev": "pnpm --filter @applications/user dev",
-    "admin:dev": "pnpm --filter @applications/admin dev",
-    "dev": "pnpm --filter \"@applications/*\" --parallel dev",
-    "user:build": "pnpm --filter @applications/user build",
-    "admin:build": "pnpm --filter @applications/admin build",
-    "build": "pnpm -r build",
+    "dev": "pnpm --filter @applications/web dev",
+    "build": "pnpm --filter @applications/web build",
+    "preview": "pnpm --filter @applications/web preview",
     "typecheck": "tsc -b"
   },
   "devDependencies": {

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Search } from 'lucide-react'
-import { Input } from './Input'
+import { Input } from './input'
 import { cn } from '../../utils/cn'
 
 export interface SearchFieldProps extends React.InputHTMLAttributes<HTMLInputElement> {

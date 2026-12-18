@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { Input, type InputProps } from './ui/Input'
-import { Label } from './ui/Label'
+import { Input, type InputProps } from './ui/input'
+import { Label } from './ui/label'
 import { Eye, EyeOff } from 'lucide-react'
 import { cn } from '../utils/cn'
 
