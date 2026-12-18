@@ -1,7 +1,7 @@
 import { useState, type FC, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Bot, FileText, Send, Sparkles, User } from 'lucide-react'
-import { Spinner, ThemeButton, ThemeInput } from '@packages/library'
+import { MarkdownViewer, Spinner, ThemeButton, ThemeInput } from '@packages/library'
 import { useRagQuery } from '../hooks/useDocumentAi'
 import type { AiPipelineType, AiProviderId, RagCitation } from '../types'
 
@@ -213,9 +213,13 @@ export const RagChatPanel: FC<RagChatPanelProps> = ({
               )}
             </div>
 
-            <div className="text-foreground leading-relaxed whitespace-pre-wrap break-words">
-              {turn.content}
-            </div>
+            {turn.role === 'assistant' ? (
+              <MarkdownViewer content={turn.content} compact />
+            ) : (
+              <div className="text-foreground leading-relaxed whitespace-pre-wrap break-words">
+                {turn.content}
+              </div>
+            )}
 
             {turn.citations && turn.citations.length > 0 && (
               <div className="pt-2 border-t border-border/50 space-y-1.5">

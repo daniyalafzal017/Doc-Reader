@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters'
 import {
   chatCompletion,
@@ -9,6 +10,8 @@ import { hasFolderPermission } from '../../shared/constants/roles.js'
 import { FileModel } from '../files/file.model.js'
 import { FolderModel } from '../folders/folder.model.js'
 import { AiAnalysisModel } from './ai.analysis.model.js'
+import { AiChatModel } from './ai.chat.model.js'
+import { AiChatService } from './ai.chat.service.js'
 import { AiModel } from './ai.model.js'
 import type {
   PipelineExtractionResult,
@@ -195,12 +198,28 @@ export const RagService = {
     const { workspaceId, effectiveDocIds, effectiveUserIds, scope } =
       await assertAndResolveScope(userId, input)
     const start = Date.now()
+    const shouldPersist = input.persist !== false && Boolean(input.sessionId || input.folderId)
+    const session = shouldPersist
+      ? await AiChatService.ensureSessionForRag({
+          sessionId: input.sessionId,
+          folderId: input.folderId,
+          workspaceId,
+          userId,
+          firstQuestion: input.question,
+        })
+      : null
+
+    const dbHistory =
+      session && (!input.history || input.history.length === 0)
+        ? await AiChatModel.getRecentHistory(session.id, 8)
+        : input.history || []
+
     const topK = input.topK ?? (scope.mode === 'folder' ? 8 : 6)
 
     // Strip visual @mentions syntax clutter while keeping terms searchable,
     // and augment short follow-up questions with the last user turn for better recall
     const cleanQuestion = input.question.replace(/@([^\s]+)/g, '$1').trim()
-    const prevUserTurn = (input.history || [])
+    const prevUserTurn = dbHistory
       .slice()
       .reverse()
       .find((h) => h.role === 'user')?.content
@@ -310,7 +329,7 @@ export const RagService = {
 
     const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
       { role: 'system', content: systemMessage },
-      ...(input.history || []).slice(-6).map((m) => ({
+      ...dbHistory.slice(-6).map((m) => ({
         role: m.role,
         content: m.content,
       })),
@@ -323,6 +342,9 @@ export const RagService = {
       temperature: 0.2,
     })
 
+    const latencyMs = Date.now() - start
+    const trimmedAnswer = completion.content.trim()
+
     await AiModel.logUsage({
       userId,
       workspaceId,
@@ -330,9 +352,41 @@ export const RagService = {
       model: completion.model,
       promptTokens: completion.usage?.promptTokens,
       completionTokens: completion.usage?.completionTokens,
-      latencyMs: Date.now() - start,
+      latencyMs,
       status: 'ok',
     }).catch(() => {})
+
+    let userMessageId: string | undefined
+    let assistantMessageId: string | undefined
+    let sessionTitle = session?.title
+
+    if (session) {
+      userMessageId = `msg-${Date.now()}-${randomUUID().slice(0, 6)}`
+      await AiChatModel.insertMessage({
+        id: userMessageId,
+        sessionId: session.id,
+        role: 'user',
+        content: input.question,
+        attachedFiles: scope.boundFiles,
+        attachedUsers: scope.boundUsers,
+      })
+      assistantMessageId = `msg-${Date.now() + 1}-${randomUUID().slice(0, 6)}`
+      await AiChatModel.insertMessage({
+        id: assistantMessageId,
+        sessionId: session.id,
+        role: 'assistant',
+        content: trimmedAnswer,
+        provider: completion.provider,
+        model: completion.model,
+        latencyMs,
+      })
+      const firstTitle =
+        input.question.replace(/\s+/g, ' ').trim().slice(0, 64) || 'New chat'
+      await AiChatModel.touchSession(session.id, firstTitle)
+      if (!sessionTitle || sessionTitle === 'New chat') {
+        sessionTitle = firstTitle
+      }
+    }
 
     const citations: RagCitation[] = hits.map((h) => ({
       chunkId: h.chunkId,
@@ -346,13 +400,16 @@ export const RagService = {
     }))
 
     return {
-      answer: completion.content.trim(),
+      answer: trimmedAnswer,
       citations,
       provider: completion.provider,
       model: completion.model,
-      latencyMs: Date.now() - start,
+      latencyMs,
       retrievalMode: mode,
       scope,
+      ...(session ? { sessionId: session.id, sessionTitle } : {}),
+      ...(userMessageId ? { userMessageId } : {}),
+      ...(assistantMessageId ? { assistantMessageId } : {}),
       usage: completion.usage,
     }
   },

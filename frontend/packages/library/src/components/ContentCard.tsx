@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import { cn } from '../utils/cn'
 import { ThemeAvatar } from './ThemeAvatar'
-import { MediaThumbnail } from './ui/MediaThumbnail'
+import { Thumbnail } from './Thumbnail'
 
 export interface ContentCardAuthor {
   id?: string
@@ -129,17 +129,17 @@ export const ContentCard = React.forwardRef<HTMLDivElement, ContentCardProps>(
         {...props}
       >
         {/* ====================================================
-            UPPER PART: MediaThumbnail handles the content view
+            UPPER PART: Reusable Thumbnail handles Image, Video & PDF view
            ==================================================== */}
         <div className="relative w-full h-40 overflow-hidden flex items-center justify-center select-none bg-muted/20 border-b border-border/50">
           {previewContent ? (
             <div className="w-full h-full flex items-center justify-center">{previewContent}</div>
           ) : (
-            <MediaThumbnail
+            <Thumbnail
+              url={resolvedUrl || shortClip}
               fileExtension={resolvedExtension}
-              url={resolvedUrl}
-              poster={resolvedPoster}
-              shortClip={shortClip}
+              mimeType={format}
+              title={title}
               className="w-full h-full"
             />
           )}

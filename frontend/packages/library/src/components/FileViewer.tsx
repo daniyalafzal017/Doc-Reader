@@ -21,6 +21,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { cn } from '../utils/cn'
+import { MarkdownViewer } from './MarkdownViewer'
 import { ThemeButton } from './ThemeButton'
 import { Spinner } from './primitives/Spinner'
 
@@ -189,6 +190,8 @@ export const FileViewer: React.FC<FileViewerProps> = ({
   const [isLoadingText, setIsLoadingText] = React.useState(false)
   const [textError, setTextError] = React.useState<string | null>(null)
   const [copied, setCopied] = React.useState(false)
+  const [markdownViewMode, setMarkdownViewMode] = React.useState<'preview' | 'raw'>('preview')
+  const isMarkdownFile = ext === 'md' || ext === 'markdown'
 
   React.useEffect(() => {
     setZoom(100)
@@ -196,6 +199,7 @@ export const FileViewer: React.FC<FileViewerProps> = ({
     setFetchedText(null)
     setTextError(null)
     setCopied(false)
+    setMarkdownViewMode('preview')
   }, [file.id, file.name, file.url])
 
   React.useEffect(() => {
@@ -491,11 +495,41 @@ export const FileViewer: React.FC<FileViewerProps> = ({
 
     return (
       <div className={cn('flex flex-col h-full min-h-[360px]', className)}>
-        <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-muted/40 text-xs shrink-0">
-          <span className="text-muted-foreground font-mono">
-            {ext.toUpperCase() || 'TEXT'} • {lines.length} line
-            {lines.length === 1 ? '' : 's'}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-border bg-muted/40 text-xs shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="text-muted-foreground font-mono">
+              {ext.toUpperCase() || 'TEXT'} • {lines.length} line
+              {lines.length === 1 ? '' : 's'}
+            </span>
+            {isMarkdownFile && (
+              <div className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setMarkdownViewMode('preview')}
+                  className={cn(
+                    'px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors',
+                    markdownViewMode === 'preview'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMarkdownViewMode('raw')}
+                  className={cn(
+                    'px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors',
+                    markdownViewMode === 'raw'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  Raw
+                </button>
+              </div>
+            )}
+          </div>
           <ThemeButton
             type="button"
             variant="outline"
@@ -512,22 +546,28 @@ export const FileViewer: React.FC<FileViewerProps> = ({
             {copied ? 'Copied' : 'Copy'}
           </ThemeButton>
         </div>
-        <div className="flex-1 overflow-auto bg-background/70 p-4 font-mono text-xs leading-relaxed">
-          <table className="w-full border-collapse">
-            <tbody>
-              {lines.map((line, idx) => (
-                <tr key={idx} className="hover:bg-muted/30">
-                  <td className="select-none pr-4 text-right text-[11px] text-muted-foreground/60 align-top w-10">
-                    {idx + 1}
-                  </td>
-                  <td className="whitespace-pre-wrap break-words text-foreground">
-                    {line || ' '}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {isMarkdownFile && markdownViewMode === 'preview' ? (
+          <div className="flex-1 overflow-auto bg-background/70 p-5 sm:p-6">
+            <MarkdownViewer content={fetchedText ?? ''} />
+          </div>
+        ) : (
+          <div className="flex-1 overflow-auto bg-background/70 p-4 font-mono text-xs leading-relaxed">
+            <table className="w-full border-collapse">
+              <tbody>
+                {lines.map((line, idx) => (
+                  <tr key={idx} className="hover:bg-muted/30">
+                    <td className="select-none pr-4 text-right text-[11px] text-muted-foreground/60 align-top w-10">
+                      {idx + 1}
+                    </td>
+                    <td className="whitespace-pre-wrap break-words text-foreground">
+                      {line || ' '}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     )
   }

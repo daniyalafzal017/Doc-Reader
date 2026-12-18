@@ -7,7 +7,6 @@ import {
   Plus,
   Search,
   ArrowLeft,
-  FileCheck,
   CheckCircle2,
   Share2,
   Trash2,
@@ -39,6 +38,7 @@ import {
   Spinner,
   FileViewerModal,
   LoadMorePagination,
+  Thumbnail,
   type FileViewerFile,
   type ViewMode,
   type TableColumn,
@@ -46,7 +46,6 @@ import {
 import {
   useFolderDetail,
   useInfiniteFolderDocuments,
-  useUsers,
 } from '../hooks/useFolderDetail'
 import { folderService } from '../services/folderService'
 import { useWorkspace } from '../../workspace/hooks/useWorkspace'
@@ -54,6 +53,7 @@ import { useAuthStore } from '../../../store/useAuthStore'
 import { PaginationControls } from '../../../components/common/PaginationControls'
 import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
 import { FolderAiAssistant } from '../../ai/components/FolderAiAssistant'
+import { PaginatedUserSelect } from '../../users/components/PaginatedUserSelect'
 import type { FolderMemberRole } from '../types'
 
 interface DisplayDocRow {
@@ -165,8 +165,6 @@ export const FolderDetailPage: FC = () => {
   })
 
   const isLoading = isFolderDetailLoading || isDocsLoading
-
-  const { users: directoryUsers } = useUsers({ page: 1, limit: 25 }, showMembersModal)
 
   const isFolderCreator = Boolean(
     folder &&
@@ -396,7 +394,16 @@ export const FolderDetailPage: FC = () => {
       header: 'File Name',
       cell: (doc) => (
         <div className="flex items-center gap-2.5 font-medium">
-          <FileCheck className="h-4 w-4 text-muted-foreground shrink-0" />
+          <div className="h-8 w-8 rounded-lg overflow-hidden border border-border/60 shrink-0">
+            <Thumbnail
+              url={doc.mediaUrl}
+              fileExtension={doc.extension}
+              mimeType={doc.mimeType}
+              title={doc.name}
+              showBadge={false}
+              playVideoOnHover={false}
+            />
+          </div>
           <span className="truncate max-w-xs sm:max-w-md text-foreground font-semibold">
             {doc.name}
           </span>
@@ -545,10 +552,6 @@ export const FolderDetailPage: FC = () => {
     )
   }
 
-  const availableUsers = directoryUsers.filter(
-    (u) => !members.some((m) => m.userId === u.id)
-  )
-
   const activePreviewRow =
     viewerIndex !== null && filteredDocs[viewerIndex] ? filteredDocs[viewerIndex] : null
 
@@ -567,6 +570,22 @@ export const FolderDetailPage: FC = () => {
         authorName: activePreviewRow.author.name,
       }
     : null
+
+  if (activeTab === 'ai') {
+    return (
+      <div className="h-[calc(100vh-6.25rem)] sm:h-[calc(100vh-7.25rem)] lg:h-[calc(100vh-8.25rem)] w-full overflow-hidden rounded-2xl border border-border/70 bg-card/60 shadow-xs animate-in fade-in-0 duration-200">
+        <FolderAiAssistant
+          workspaceId={workspace?.id || folder.workspaceId}
+          folderId={folder.id}
+          folderName={folder.name}
+          files={documents}
+          members={members}
+          filesCount={docsTotalCount}
+          onBackToFiles={() => setActiveTab('files')}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6 animate-in fade-in-0 duration-300">
@@ -731,7 +750,7 @@ export const FolderDetailPage: FC = () => {
         <ThemeButton
           type="button"
           size="sm"
-          variant={activeTab === 'files' ? 'primary' : 'ghost'}
+          variant="primary"
           leftIcon={<FileText className="h-3.5 w-3.5" />}
           onClick={() => setActiveTab('files')}
         >
@@ -740,7 +759,7 @@ export const FolderDetailPage: FC = () => {
         <ThemeButton
           type="button"
           size="sm"
-          variant={activeTab === 'ai' ? 'primary' : 'ghost'}
+          variant="ghost"
           leftIcon={<Sparkles className="h-3.5 w-3.5" />}
           onClick={() => setActiveTab('ai')}
         >
@@ -748,15 +767,7 @@ export const FolderDetailPage: FC = () => {
         </ThemeButton>
       </div>
 
-      {activeTab === 'ai' ? (
-        <FolderAiAssistant
-          workspaceId={workspace?.id || folder.workspaceId}
-          folderId={folder.id}
-          folderName={folder.name}
-          files={documents}
-          members={members}
-        />
-      ) : (
+      {
         <>
           {/* Search & Actions Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -873,7 +884,7 @@ export const FolderDetailPage: FC = () => {
             </div>
           )}
         </>
-      )}
+      }
 
       {/* Reusable Universal File Viewer Modal */}
       {activeViewerFile && (
@@ -1029,26 +1040,16 @@ export const FolderDetailPage: FC = () => {
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-foreground">
-                      Select User
-                    </label>
-                    <select
-                      value={selectedUserId}
-                      onChange={(e) => {
-                        setSelectedUserId(e.target.value)
-                        if (e.target.value) setInviteEmail('')
-                      }}
-                      className="w-full h-9 px-2.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                    >
-                      <option value="">Choose user...</option>
-                      {availableUsers.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name} ({u.email})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <PaginatedUserSelect
+                    label="Select User"
+                    placeholder="Choose user..."
+                    value={selectedUserId}
+                    excludeUserIds={members.map((m) => m.userId)}
+                    onChange={(uid) => {
+                      setSelectedUserId(uid)
+                      if (uid) setInviteEmail('')
+                    }}
+                  />
 
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-foreground">

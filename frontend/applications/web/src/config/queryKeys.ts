@@ -83,5 +83,8 @@ export const queryKeys = {
   ai: {
     models: () => ['ai', 'models'] as const,
     analysis: (fileId?: string) => ['ai', 'analysis', fileId || ''] as const,
+    chats: (folderId?: string) => ['ai', 'chats', folderId || ''] as const,
+    chatMessages: (sessionId?: string) =>
+      ['ai', 'chat-messages', sessionId || ''] as const,
   },
 }

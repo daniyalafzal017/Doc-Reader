@@ -39,6 +39,7 @@ export interface FolderDocumentSummaryDto {
   status: string
   storageBucket: string
   storageKey: string
+  downloadUrl?: string
   summary: string
   tags: unknown
   createdAt: string

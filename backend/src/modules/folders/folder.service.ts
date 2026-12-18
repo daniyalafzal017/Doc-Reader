@@ -1,4 +1,5 @@
 import { cache } from '../../config/redis.js'
+import { getPresignedDownloadUrl } from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
 import {
   hasFolderPermission,
@@ -217,10 +218,27 @@ export const FolderService = {
       'You do not have access to this folder.'
     )
     const key = `folders:docs:${folderId}:p${params.page}:l${params.limit}:s${params.search || ''}`
-    return cache.getOrSet(key, 20, async () => {
+    const pageData = await cache.getOrSet(key, 20, async () => {
       const { items, total } = await FolderModel.findDocuments(folderId, params)
       return buildPaginatedResponse(items, total, params.page, params.limit)
     })
+
+    const withUrls = await Promise.all(
+      pageData.data.map(async (item) => {
+        if (!item.storageKey || !item.storageBucket) return item
+        const downloadUrl = await getPresignedDownloadUrl(
+          item.storageKey,
+          3600,
+          item.storageBucket
+        ).catch(() => undefined)
+        return downloadUrl ? { ...item, downloadUrl } : item
+      })
+    )
+
+    return {
+      ...pageData,
+      data: withUrls,
+    }
   },
 
   async listMembers(

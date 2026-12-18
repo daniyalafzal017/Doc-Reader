@@ -93,6 +93,8 @@ export interface RagCitation {
 
 export interface RagQueryPayload {
   question: string
+  sessionId?: string
+  persist?: boolean
   documentId?: string
   documentIds?: string[]
   userIds?: string[]
@@ -101,6 +103,31 @@ export interface RagQueryPayload {
   topK?: number
   provider?: AiProviderId
   history?: Array<{ role: 'user' | 'assistant'; content: string }>
+}
+
+export interface AiChatSession {
+  id: string
+  userId: string
+  workspaceId: string
+  folderId: string
+  title: string
+  messageCount: number
+  lastMessagePreview: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AiChatMessage {
+  id: string
+  sessionId: string
+  role: 'user' | 'assistant'
+  content: string
+  attachedFiles: Array<{ id: string; name: string }>
+  attachedUsers: Array<{ id: string; name: string }>
+  provider?: string | null
+  model?: string | null
+  latencyMs: number
+  createdAt: string
 }
 
 export interface RagQueryScopeInfo {
@@ -117,6 +144,10 @@ export interface RagQueryResponse {
   latencyMs: number
   retrievalMode: 'hybrid' | 'fulltext' | 'fallback'
   scope?: RagQueryScopeInfo
+  sessionId?: string
+  sessionTitle?: string
+  userMessageId?: string
+  assistantMessageId?: string
   usage?: {
     promptTokens: number
     completionTokens: number

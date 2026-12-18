@@ -5,6 +5,8 @@ import { AiController } from './ai.controller.js'
 import {
   analyzeDocumentBodySchema,
   chatBodySchema,
+  createChatSessionBodySchema,
+  listChatSessionsQuerySchema,
   ragQueryBodySchema,
 } from './ai.validation.js'
 
@@ -29,4 +31,27 @@ aiRouter.post(
   requireAuth,
   validate({ body: ragQueryBodySchema }),
   AiController.ragQuery
+)
+
+aiRouter.get(
+  '/chats',
+  requireAuth,
+  validate({ query: listChatSessionsQuerySchema }),
+  AiController.listChatSessions
+)
+aiRouter.post(
+  '/chats',
+  requireAuth,
+  validate({ body: createChatSessionBodySchema }),
+  AiController.createChatSession
+)
+aiRouter.get(
+  '/chats/:sessionId/messages',
+  requireAuth,
+  AiController.getChatMessages
+)
+aiRouter.delete(
+  '/chats/:sessionId',
+  requireAuth,
+  AiController.deleteChatSession
 )

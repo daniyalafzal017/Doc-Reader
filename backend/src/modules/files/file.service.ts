@@ -208,12 +208,20 @@ export const FileService = {
     const page = params.page ?? 1
     const limit = params.limit ?? 20
     const { items, total } = await FileModel.search({ ...params, page, limit })
-    return buildPaginatedResponse(
-      items.map((r) => toFileDto(r)),
-      total,
-      page,
-      limit
+    const dtos = await Promise.all(
+      items.map(async (r) => {
+        const downloadUrl =
+          r.storage_key && r.storage_bucket
+            ? await getPresignedDownloadUrl(
+                r.storage_key,
+                3600,
+                r.storage_bucket
+              ).catch(() => undefined)
+            : undefined
+        return toFileDto(r, downloadUrl)
+      })
     )
+    return buildPaginatedResponse(dtos, total, page, limit)
   },
 
   async update(

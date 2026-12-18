@@ -38,6 +38,8 @@ export * from './components/DataTable'
 export * from './components/ContentCard'
 export * from './components/ViewToggle'
 export * from './components/FileViewer'
+export * from './components/MarkdownViewer'
+export * from './components/Thumbnail'
 export * from './components/LoadMorePagination'
 
 // Reusable Confirmation Dialogs

@@ -40,8 +40,53 @@ export const useAnalyzeDocument = (fileId?: string, folderId?: string) => {
   })
 }
 
+export const useFolderChatSessions = (folderId?: string) => {
+  const { isAuthenticated } = useAuthStore()
+
+  return useQuery({
+    queryKey: queryKeys.ai.chats(folderId),
+    queryFn: () => aiService.listChatSessions(folderId!),
+    enabled: isAuthenticated && Boolean(folderId),
+  })
+}
+
+export const useChatMessages = (sessionId?: string | null) => {
+  const { isAuthenticated } = useAuthStore()
+
+  return useQuery({
+    queryKey: queryKeys.ai.chatMessages(sessionId || ''),
+    queryFn: () => aiService.getChatMessages(sessionId!),
+    enabled: isAuthenticated && Boolean(sessionId),
+  })
+}
+
+export const useDeleteChatSession = (folderId?: string) => {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (sessionId: string) => aiService.deleteChatSession(sessionId),
+    onSuccess: (_, sessionId) => {
+      queryClient.removeQueries({ queryKey: queryKeys.ai.chatMessages(sessionId) })
+      if (folderId) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.ai.chats(folderId) })
+      }
+    },
+  })
+}
+
 export const useRagQuery = () => {
+  const queryClient = useQueryClient()
+
   return useMutation({
     mutationFn: (payload: RagQueryPayload) => aiService.queryRag(payload),
+    onSuccess: (data, variables) => {
+      if (variables.folderId) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.ai.chats(variables.folderId) })
+      }
+      const sid = data.sessionId || variables.sessionId
+      if (sid) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.ai.chatMessages(sid) })
+      }
+    },
   })
 }

@@ -15,7 +15,7 @@ import {
   Table2,
   Tag,
 } from 'lucide-react'
-import { Spinner, ThemeButton } from '@packages/library'
+import { MarkdownViewer, Spinner, ThemeButton } from '@packages/library'
 import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
 import { useAnalyzeDocument, useDocumentAiAnalysis } from '../hooks/useDocumentAi'
 import type { AiPipelineType, DocumentAiAnalysis } from '../types'
@@ -345,9 +345,7 @@ export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
                   <h3 className="text-xs font-bold uppercase tracking-wider text-primary">
                     What This File Is About
                   </h3>
-                  <p className="text-xs sm:text-sm text-foreground leading-relaxed whitespace-pre-line">
-                    {analysis.explanation}
-                  </p>
+                  <MarkdownViewer content={analysis.explanation} compact />
                 </div>
               )}
 
@@ -356,9 +354,11 @@ export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
                   <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                     Executive Summary
                   </h3>
-                  <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
-                    {analysis.summary}
-                  </p>
+                  <MarkdownViewer
+                    content={analysis.summary}
+                    compact
+                    className="text-muted-foreground"
+                  />
                 </div>
               )}
 

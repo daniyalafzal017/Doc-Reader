@@ -123,6 +123,9 @@ export const API_ENDPOINTS = {
     DOCUMENT_ANALYSIS: (fileId: string) => `/api/ai/documents/${fileId}/analysis`,
     ANALYZE_DOCUMENT: (fileId: string) => `/api/ai/documents/${fileId}/analyze`,
     RAG_QUERY: '/api/ai/rag/query',
+    CHATS: '/api/ai/chats',
+    CHAT_MESSAGES: (sessionId: string) => `/api/ai/chats/${sessionId}/messages`,
+    DELETE_CHAT: (sessionId: string) => `/api/ai/chats/${sessionId}`,
   },
 
   HEALTH: {

@@ -210,3 +210,35 @@ CREATE INDEX IF NOT EXISTS idx_document_chunks_tsv
   ON document_chunks USING GIN (content_tsv);
 CREATE INDEX IF NOT EXISTS idx_document_chunks_embedding
   ON document_chunks USING hnsw (embedding vector_cosine_ops);
+
+-- ==============================================================================
+-- Persisted AI Folder RAG Chat Sessions & Messages
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS ai_chat_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT 'New chat',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ai_chat_messages (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES ai_chat_sessions(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  attached_files JSONB NOT NULL DEFAULT '[]'::jsonb,
+  attached_users JSONB NOT NULL DEFAULT '[]'::jsonb,
+  provider TEXT,
+  model TEXT,
+  latency_ms INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_chat_sessions_user_folder
+  ON ai_chat_sessions(user_id, folder_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_session_created
+  ON ai_chat_messages(session_id, created_at ASC);

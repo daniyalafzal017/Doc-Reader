@@ -1,6 +1,9 @@
 import { apiClient } from '../../../api/apiClient'
-import { API_ENDPOINTS } from '../../../api/endpoints'
+import { API_ENDPOINTS, withPagination } from '../../../api/endpoints'
+import type { PaginatedResponse } from '../../../types/models'
 import type {
+  AiChatMessage,
+  AiChatSession,
   AiProviderId,
   DocumentAiAnalysis,
   RagQueryPayload,
@@ -30,6 +33,44 @@ export const aiService = {
     return apiClient.post<RagQueryResponse, RagQueryPayload>(
       API_ENDPOINTS.AI.RAG_QUERY,
       payload
+    )
+  },
+
+  listChatSessions: async (
+    folderId: string
+  ): Promise<PaginatedResponse<AiChatSession>> => {
+    return apiClient.get<PaginatedResponse<AiChatSession>>(
+      withPagination(`${API_ENDPOINTS.AI.CHATS}?folderId=${encodeURIComponent(folderId)}`, {
+        page: 1,
+        limit: 40,
+      })
+    )
+  },
+
+  createChatSession: async (payload: {
+    folderId: string
+    workspaceId?: string
+    title?: string
+  }): Promise<AiChatSession> => {
+    return apiClient.post<
+      AiChatSession,
+      { folderId: string; workspaceId?: string; title?: string }
+    >(API_ENDPOINTS.AI.CHATS, payload)
+  },
+
+  getChatMessages: async (
+    sessionId: string
+  ): Promise<{ session: AiChatSession } & PaginatedResponse<AiChatMessage>> => {
+    return apiClient.get<{ session: AiChatSession } & PaginatedResponse<AiChatMessage>>(
+      API_ENDPOINTS.AI.CHAT_MESSAGES(sessionId)
+    )
+  },
+
+  deleteChatSession: async (
+    sessionId: string
+  ): Promise<{ success: boolean; id: string }> => {
+    return apiClient.delete<{ success: boolean; id: string }>(
+      API_ENDPOINTS.AI.DELETE_CHAT(sessionId)
     )
   },
 }

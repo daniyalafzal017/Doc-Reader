@@ -4,11 +4,12 @@ import { queryKeys } from '../../../config/queryKeys'
 import { userService } from '../services/userService'
 
 export const useInfiniteUsersDirectory = (
-  options: { limit?: number; search?: string } = {}
+  options: { limit?: number; search?: string; enabled?: boolean } = {}
 ) => {
   const { isAuthenticated } = useAuthStore()
   const limit = options.limit ?? 12
   const search = options.search?.trim() || undefined
+  const enabled = isAuthenticated && (options.enabled ?? true)
 
   const infiniteQuery = useInfiniteQuery({
     queryKey: ['users', 'directory-infinite', { limit, search: search || '' }],
@@ -21,7 +22,7 @@ export const useInfiniteUsersDirectory = (
       }),
     getNextPageParam: (lastPage) =>
       lastPage.pagination.hasNextPage ? lastPage.pagination.page + 1 : undefined,
-    enabled: isAuthenticated,
+    enabled,
   })
 
   const pages = infiniteQuery.data?.pages || []
@@ -33,6 +34,7 @@ export const useInfiniteUsersDirectory = (
     totalCount: lastPagination?.total ?? users.length,
     hasNextPage: Boolean(infiniteQuery.hasNextPage),
     isLoading: infiniteQuery.isLoading,
+    isFetching: infiniteQuery.isFetching,
     isFetchingNextPage: infiniteQuery.isFetchingNextPage,
     fetchNextPage: infiniteQuery.fetchNextPage,
     refetch: infiniteQuery.refetch,
