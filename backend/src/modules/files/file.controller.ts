@@ -29,7 +29,8 @@ export const FileController = {
         tags: body.tags,
         fileBuffer: req.file?.buffer,
       },
-      req.user?.id
+      req.user?.id,
+      req.user?.name
     )
 
     res.status(201).json(result)
@@ -50,14 +51,28 @@ export const FileController = {
 
   getById: asyncHandler(async (req: Request, res: Response) => {
     const fileId = String(req.params.fileId)
-    const file = await FileService.getById(fileId)
+    const file = await FileService.getById(fileId, req.user?.id)
     res.json(file)
   }),
 
   getDownloadUrl: asyncHandler(async (req: Request, res: Response) => {
     const fileId = String(req.params.fileId)
-    const payload = await FileService.getDownloadUrl(fileId)
+    const payload = await FileService.getDownloadUrl(fileId, req.user?.id)
     res.json(payload)
+  }),
+
+  getContent: asyncHandler(async (req: Request, res: Response) => {
+    const fileId = String(req.params.fileId)
+    const { buffer, contentType, fileName } = await FileService.getContent(
+      fileId,
+      req.user?.id
+    )
+    const safeName = fileName.replace(/"/g, '')
+    res.setHeader('Content-Type', contentType)
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`)
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+    res.setHeader('Cache-Control', 'private, max-age=300')
+    res.send(buffer)
   }),
 
   update: asyncHandler(async (req: Request, res: Response) => {
@@ -65,7 +80,8 @@ export const FileController = {
     const updated = await FileService.update(
       fileId,
       req.body as UpdateFileInput,
-      req.user?.id
+      req.user?.id,
+      req.user?.name
     )
     res.json(updated)
   }),
@@ -73,7 +89,12 @@ export const FileController = {
   remove: asyncHandler(async (req: Request, res: Response) => {
     const fileId = String(req.params.fileId)
     const permanent = req.query.permanent === 'true'
-    const result = await FileService.delete(fileId, permanent, req.user?.id)
+    const result = await FileService.delete(
+      fileId,
+      permanent,
+      req.user?.id,
+      req.user?.name
+    )
     res.json(result)
   }),
 }

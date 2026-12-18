@@ -42,6 +42,7 @@ import {
   Settings,
   Video,
   Briefcase,
+  Users,
   LogOut,
   Plus,
   Lock,
@@ -198,6 +199,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
   )
 
   const isMeetingsActive = location.pathname.startsWith('/meetings')
+  const isUsersActive = location.pathname.startsWith('/users')
   const isManageWorkspacesActive = location.pathname.startsWith('/manage-workspaces')
   const isTrashActive = location.pathname.startsWith('/trash')
   const isSettingsActive = location.pathname.startsWith('/settings')
@@ -486,6 +488,20 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
           </button>
 
           <button
+            onClick={() => handleNav('/users')}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
+              isUsersActive
+                ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <Users className="h-4 w-4" />
+              <span>People</span>
+            </div>
+          </button>
+
+          <button
             onClick={() => handleNav('/manage-workspaces')}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
               isManageWorkspacesActive
@@ -577,7 +593,12 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
 
         {/* User Pill & Sign Out */}
         <div className="flex items-center justify-between pt-1">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => handleNav('/profile')}
+            className="flex items-center gap-2.5 min-w-0 text-left rounded-lg p-1 -ml-1 hover:bg-muted/50 transition-colors flex-1 mr-1"
+            title="View & edit your profile"
+          >
             <ThemeAvatar
               src={user?.avatar}
               name={user?.name || 'User'}
@@ -591,7 +612,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
                 {user?.designation || user?.email || ''}
               </span>
             </div>
-          </div>
+          </button>
 
           <ThemeButton
             variant="ghost"

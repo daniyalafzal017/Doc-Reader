@@ -30,6 +30,13 @@ export const API_ENDPOINTS = {
     LIST: '/api/users',
     SEARCH: (q: string) => `/api/users?search=${encodeURIComponent(q)}`,
     ME: '/api/users/me',
+    DETAIL: (userId: string) => `/api/users/${userId}`,
+    SHARED: (userId: string) => `/api/users/${userId}/shared`,
+    UPDATE_ME: '/api/users/me',
+    AVATAR_UPLOAD: '/api/users/me/avatar',
+    AVATAR_DELETE: '/api/users/me/avatar',
+    COVER_UPLOAD: '/api/users/me/cover',
+    COVER_DELETE: '/api/users/me/cover',
   },
 
   WORKSPACES: {
@@ -66,9 +73,18 @@ export const API_ENDPOINTS = {
     BY_FOLDER: (folderId: string) => `/api/folders/${folderId}/documents`,
     DETAIL: (documentId: string) => `/api/documents/${documentId}`,
     DOWNLOAD_URL: (documentId: string) => `/api/documents/${documentId}/download-url`,
+    CONTENT: (documentId: string) => `/api/documents/${documentId}/content`,
     UPLOAD: '/api/documents/upload',
     DELETE: (documentId: string) => `/api/documents/${documentId}`,
     SEARCH: '/api/documents/search',
+  },
+
+  NOTIFICATIONS: {
+    STREAM: '/api/notifications/stream',
+    LIST: '/api/notifications',
+    UNREAD_COUNT: '/api/notifications/unread-count',
+    MARK_READ: (notificationId: string) => `/api/notifications/${notificationId}/read`,
+    MARK_ALL_READ: '/api/notifications/read-all',
   },
 
   STORAGE: {
@@ -79,6 +95,7 @@ export const API_ENDPOINTS = {
 
   MEETINGS: {
     LIST: (workspaceId: string) => `/api/meetings?workspaceId=${workspaceId}`,
+    DETAIL: (meetingId: string) => `/api/meetings/${meetingId}`,
     CREATE: '/api/meetings',
     END: (meetingId: string) => `/api/meetings/${meetingId}/end`,
   },

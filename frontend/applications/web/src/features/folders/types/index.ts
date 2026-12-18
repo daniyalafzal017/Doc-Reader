@@ -26,3 +26,9 @@ export interface AddFolderMemberPayload {
   email?: string
   role: FolderMemberRole
 }
+
+export interface UpdateFolderPayload {
+  name?: string
+  description?: string
+  isPrivate?: boolean
+}

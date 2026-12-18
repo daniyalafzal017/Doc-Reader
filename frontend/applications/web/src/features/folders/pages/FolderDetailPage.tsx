@@ -15,6 +15,8 @@ import {
   Filter,
   Lock,
   UserPlus,
+  Eye,
+  Pencil,
 } from 'lucide-react'
 import {
   ThemeButton,
@@ -32,13 +34,22 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  Switch,
   Spinner,
+  FileViewerModal,
+  LoadMorePagination,
+  type FileViewerFile,
   type ViewMode,
   type TableColumn,
 } from '@packages/library'
-import { useFolderDetail, useUsers } from '../hooks/useFolderDetail'
+import {
+  useFolderDetail,
+  useInfiniteFolderDocuments,
+  useUsers,
+} from '../hooks/useFolderDetail'
 import { folderService } from '../services/folderService'
 import { useWorkspace } from '../../workspace/hooks/useWorkspace'
+import { useAuthStore } from '../../../store/useAuthStore'
 import { PaginationControls } from '../../../components/common/PaginationControls'
 import type { FolderMemberRole } from '../types'
 
@@ -48,10 +59,13 @@ interface DisplayDocRow {
   size: string
   updatedAt: string
   type: string
+  mimeType: string
   extension: string
+  fileCategory?: string
   mediaUrl: string
   status: string
   author: {
+    id?: string
     name: string
     avatar?: string
     email?: string
@@ -67,10 +81,10 @@ export const FolderDetailPage: FC = () => {
   }>()
   const navigate = useNavigate()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const { user } = useAuthStore()
 
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   const [searchDoc, setSearchDoc] = useState('')
-  const [docsPage, setDocsPage] = useState(1)
   const [membersPage, setMembersPage] = useState(1)
   const [deleteDocTarget, setDeleteDocTarget] = useState<{ id: string; name: string } | null>(
     null
@@ -80,6 +94,12 @@ export const FolderDetailPage: FC = () => {
     text: string
   } | null>(null)
 
+  // File Viewer Modal state
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null)
+  const [viewerUrl, setViewerUrl] = useState<string | undefined>(undefined)
+  const [isViewerLoading, setIsViewerLoading] = useState(false)
+  const [viewerError, setViewerError] = useState<string | null>(null)
+
   // Manage Members & Folder Roles Modal state
   const [showMembersModal, setShowMembersModal] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
@@ -87,15 +107,22 @@ export const FolderDetailPage: FC = () => {
   const [inviteRole, setInviteRole] = useState<FolderMemberRole>('contributor')
   const [memberError, setMemberError] = useState<string | null>(null)
 
+  // Edit / Delete Folder state (Folder Creator full permissions)
+  const [showEditFolderModal, setShowEditFolderModal] = useState(false)
+  const [editFolderName, setEditFolderName] = useState('')
+  const [editFolderDesc, setEditFolderDesc] = useState('')
+  const [editFolderPrivate, setEditFolderPrivate] = useState(false)
+  const [editFolderError, setEditFolderError] = useState<string | null>(null)
+  const [showDeleteFolderDialog, setShowDeleteFolderDialog] = useState(false)
+
   const { workspace } = useWorkspace(workspaceId)
   const {
     folder,
-    documents,
-    docsPagination,
     members,
     membersPagination,
-    isLoading,
-    isDocsFetching,
+    isLoading: isFolderDetailLoading,
+    isError,
+    error,
     isMembersFetching,
     isUploading,
     isDeletingDocument,
@@ -105,11 +132,14 @@ export const FolderDetailPage: FC = () => {
     isAddingMember,
     updateMemberRole,
     removeMember,
+    updateFolder,
+    isUpdatingFolder,
+    deleteFolder,
+    isDeletingFolder,
   } = useFolderDetail(folderId, {
     docsParams: {
-      page: docsPage,
-      limit: 12,
-      search: searchDoc.trim() || undefined,
+      page: 1,
+      limit: 1,
     },
     membersParams: {
       page: membersPage,
@@ -117,7 +147,44 @@ export const FolderDetailPage: FC = () => {
     },
   })
 
+  const {
+    documents,
+    totalCount: docsTotalCount,
+    hasNextPage: hasMoreDocs,
+    isLoading: isDocsLoading,
+    isFetchingNextPage: isFetchingMoreDocs,
+    fetchNextPage: fetchMoreDocs,
+  } = useInfiniteFolderDocuments(folderId, {
+    limit: 12,
+    search: searchDoc.trim() || undefined,
+  })
+
+  const isLoading = isFolderDetailLoading || isDocsLoading
+
   const { users: directoryUsers } = useUsers({ page: 1, limit: 25 }, showMembersModal)
+
+  const isFolderCreator = Boolean(
+    folder &&
+      (folder.creator?.id === user?.id || folder.currentUserRole === 'creator')
+  )
+
+  const permissions = isFolderCreator
+    ? {
+        canManageFolder: true,
+        canManageMembers: true,
+        canUploadFiles: true,
+        canEditFiles: true,
+        canDeleteFiles: true,
+        canViewFiles: true,
+      }
+    : folder?.permissions || {
+        canManageFolder: false,
+        canManageMembers: false,
+        canUploadFiles: false,
+        canEditFiles: false,
+        canDeleteFiles: false,
+        canViewFiles: true,
+      }
 
   const handleTriggerFilePicker = () => {
     fileInputRef.current?.click()
@@ -169,6 +236,25 @@ export const FolderDetailPage: FC = () => {
     }
   }
 
+  const openFilePreviewAtIndex = async (index: number, list: DisplayDocRow[]) => {
+    const target = list[index]
+    if (!target) return
+    setViewerIndex(index)
+    setViewerUrl(undefined)
+    setViewerError(null)
+    setIsViewerLoading(true)
+    try {
+      const { url } = await folderService.getDownloadUrl(target.id)
+      setViewerUrl(url)
+    } catch (err: unknown) {
+      setViewerError(
+        err instanceof Error ? err.message : 'Unable to resolve preview stream URL.'
+      )
+    } finally {
+      setIsViewerLoading(false)
+    }
+  }
+
   const handleConfirmDelete = async () => {
     if (!deleteDocTarget) return
     try {
@@ -182,6 +268,55 @@ export const FolderDetailPage: FC = () => {
       setActionBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Failed to delete file.',
+      })
+    }
+  }
+
+  const handleOpenEditFolder = () => {
+    if (!folder) return
+    setEditFolderName(folder.name)
+    setEditFolderDesc(folder.description)
+    setEditFolderPrivate(folder.isPrivate)
+    setEditFolderError(null)
+    setShowEditFolderModal(true)
+  }
+
+  const handleSaveEditFolder = async (e: FormEvent) => {
+    e.preventDefault()
+    setEditFolderError(null)
+    if (!editFolderName.trim()) {
+      setEditFolderError('Folder name is required.')
+      return
+    }
+    try {
+      await updateFolder({
+        name: editFolderName.trim(),
+        description: editFolderDesc.trim(),
+        isPrivate: editFolderPrivate,
+      })
+      setShowEditFolderModal(false)
+      setActionBanner({
+        type: 'success',
+        text: `Updated folder "${editFolderName.trim()}".`,
+      })
+    } catch (err: unknown) {
+      setEditFolderError(
+        err instanceof Error ? err.message : 'Failed to update folder.'
+      )
+    }
+  }
+
+  const handleConfirmDeleteFolder = async () => {
+    if (!folder) return
+    try {
+      await deleteFolder()
+      setShowDeleteFolderDialog(false)
+      navigate(`/workspaces/${folder.workspaceId}/overview`, { replace: true })
+    } catch (err: unknown) {
+      setShowDeleteFolderDialog(false)
+      setActionBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to delete folder.',
       })
     }
   }
@@ -211,10 +346,13 @@ export const FolderDetailPage: FC = () => {
     size: d.sizeFormatted,
     updatedAt: new Date(d.updatedAt).toLocaleDateString(),
     type: d.extension.toUpperCase(),
+    mimeType: d.type,
     extension: d.extension,
+    fileCategory: d.fileCategory,
     mediaUrl: d.downloadUrl || '',
     status: d.status === 'ready' || d.status === 'indexed' ? 'Indexed' : d.status,
     author: {
+      id: d.author?.id,
       name: d.author?.name || 'Workspace Member',
       avatar: d.author?.avatar,
       email: d.author?.email,
@@ -267,12 +405,20 @@ export const FolderDetailPage: FC = () => {
       id: 'author',
       header: 'Uploaded By',
       cell: (doc) => (
-        <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={(e) => {
+            if (!doc.author.id) return
+            e.stopPropagation()
+            navigate(`/users/${doc.author.id}`)
+          }}
+          className="flex items-center gap-2 text-left hover:text-primary transition-colors"
+        >
           <ThemeAvatar src={doc.author.avatar} name={doc.author.name} size="xs" />
-          <span className="text-muted-foreground text-[11px] truncate">
+          <span className="text-muted-foreground hover:text-primary text-[11px] truncate">
             {doc.author.name}
           </span>
-        </div>
+        </button>
       ),
     },
     {
@@ -285,24 +431,45 @@ export const FolderDetailPage: FC = () => {
       id: 'actions',
       header: 'Actions',
       align: 'right',
-      cell: (doc) => (
-        <div className="flex items-center justify-end gap-1.5">
-          <button
-            onClick={() => void handleOpenPresignedUrl(doc.id, true)}
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-            title="Download"
-          >
-            <Download className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={() => setDeleteDocTarget({ id: doc.id, name: doc.name })}
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-            title="Delete"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ),
+      cell: (doc) => {
+        const idx = filteredDocs.findIndex((d) => d.id === doc.id)
+        return (
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              onClick={(e) => {
+                e.stopPropagation()
+                void openFilePreviewAtIndex(idx, filteredDocs)
+              }}
+              className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+              title="Preview file"
+            >
+              <Eye className="h-3.5 w-3.5" />
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation()
+                void handleOpenPresignedUrl(doc.id, true)
+              }}
+              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              title="Download"
+            >
+              <Download className="h-3.5 w-3.5" />
+            </button>
+            {permissions.canDeleteFiles && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setDeleteDocTarget({ id: doc.id, name: doc.name })
+                }}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                title="Delete"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )
+      },
     },
   ]
 
@@ -314,24 +481,33 @@ export const FolderDetailPage: FC = () => {
     )
   }
 
-  if (!folder) {
+  if (isError || !folder) {
     return (
-      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card animate-in fade-in-0">
-        <Folder className="h-12 w-12 text-muted-foreground mx-auto mb-3 opacity-40" />
-        <h2 className="text-base font-bold text-foreground">Folder not found</h2>
-        <p className="text-xs text-muted-foreground mt-1 mb-4">
-          Select a folder from the workspace sidebar or go back to the workspace overview.
+      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card animate-in fade-in-0 space-y-4">
+        <Folder className="h-12 w-12 text-muted-foreground mx-auto opacity-40" />
+        <h2 className="text-base font-bold text-foreground">
+          {isError ? 'Folder access unavailable' : 'Folder not found'}
+        </h2>
+        <p className="text-xs text-muted-foreground max-w-md mx-auto">
+          {error instanceof Error
+            ? error.message
+            : 'Select a folder from the workspace sidebar or go back to the workspace overview.'}
         </p>
-        {workspace && (
-          <ThemeButton
-            variant="outline"
-            size="sm"
-            leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-            onClick={() => navigate(`/workspaces/${workspace.id}/overview`)}
-          >
-            Back to {workspace.name}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {workspace && (
+            <ThemeButton
+              variant="outline"
+              size="sm"
+              leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+              onClick={() => navigate(`/workspaces/${workspace.id}/overview`)}
+            >
+              Back to {workspace.name}
+            </ThemeButton>
+          )}
+          <ThemeButton variant="primary" size="sm" onClick={() => navigate('/')}>
+            Go Home
           </ThemeButton>
-        )}
+        </div>
       </div>
     )
   }
@@ -339,6 +515,25 @@ export const FolderDetailPage: FC = () => {
   const availableUsers = directoryUsers.filter(
     (u) => !members.some((m) => m.userId === u.id)
   )
+
+  const activePreviewRow =
+    viewerIndex !== null && filteredDocs[viewerIndex] ? filteredDocs[viewerIndex] : null
+
+  const activeViewerFile: FileViewerFile | null = activePreviewRow
+    ? {
+        id: activePreviewRow.id,
+        name: activePreviewRow.name,
+        url: viewerUrl || activePreviewRow.mediaUrl,
+        extension: activePreviewRow.extension,
+        mimeType: activePreviewRow.mimeType,
+        sizeFormatted: activePreviewRow.size,
+        fileCategory: activePreviewRow.fileCategory,
+        summary: activePreviewRow.summary,
+        tags: activePreviewRow.tags,
+        updatedAt: activePreviewRow.updatedAt,
+        authorName: activePreviewRow.author.name,
+      }
+    : null
 
   return (
     <div className="space-y-6 animate-in fade-in-0 duration-300">
@@ -389,8 +584,12 @@ export const FolderDetailPage: FC = () => {
                     Private
                   </span>
                 )}
-                {folder.currentUserRole && (
-                  <RoleBadge role={folder.currentUserRole} size="xs" type="folder" />
+                {(isFolderCreator || folder.currentUserRole) && (
+                  <RoleBadge
+                    role={isFolderCreator ? 'creator' : (folder.currentUserRole || 'viewer')}
+                    size="xs"
+                    type="folder"
+                  />
                 )}
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -398,8 +597,7 @@ export const FolderDetailPage: FC = () => {
                 <span className="text-foreground font-medium">
                   {workspace?.name || folder.workspaceId}
                 </span>{' '}
-                • {docsPagination?.total ?? folder.filesCount} file
-                {(docsPagination?.total ?? folder.filesCount) === 1 ? '' : 's'}
+                • {docsTotalCount} file{docsTotalCount === 1 ? '' : 's'}
               </p>
               {folder.description && (
                 <p className="text-xs text-muted-foreground mt-1 max-w-xl leading-relaxed">
@@ -409,9 +607,19 @@ export const FolderDetailPage: FC = () => {
               <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-1.5">
                 <span>
                   Created by{' '}
-                  <strong className="text-foreground">
-                    {folder.creator?.name || 'Workspace Owner'}
-                  </strong>
+                  {folder.creator?.id ? (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/users/${folder.creator!.id}`)}
+                      className="font-semibold text-foreground hover:text-primary hover:underline"
+                    >
+                      {folder.creator.name || 'Workspace Owner'}
+                    </button>
+                  ) : (
+                    <strong className="text-foreground">
+                      {folder.creator?.name || 'Workspace Owner'}
+                    </strong>
+                  )}
                 </span>
                 <span>•</span>
                 <span>Updated {new Date(folder.updatedAt).toLocaleDateString()}</span>
@@ -441,25 +649,47 @@ export const FolderDetailPage: FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {permissions.canManageFolder && (
+            <>
+              <ThemeButton
+                variant="outline"
+                size="sm"
+                leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                onClick={handleOpenEditFolder}
+              >
+                Edit Folder
+              </ThemeButton>
+              <ThemeButton
+                variant="destructive"
+                size="sm"
+                leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                onClick={() => setShowDeleteFolderDialog(true)}
+              >
+                Delete Folder
+              </ThemeButton>
+            </>
+          )}
           <ThemeButton
             variant="outline"
             size="sm"
             leftIcon={<Share2 className="h-3.5 w-3.5" />}
             onClick={() => setShowMembersModal(true)}
           >
-            Members & Roles
+            {permissions.canManageMembers ? 'Members & Roles' : 'Members'}
           </ThemeButton>
-          <ThemeButton
-            variant="primary"
-            size="sm"
-            leftIcon={<UploadCloud className="h-4 w-4" />}
-            isLoading={isUploading}
-            loadingText="Uploading..."
-            onClick={handleTriggerFilePicker}
-          >
-            Upload File
-          </ThemeButton>
+          {permissions.canUploadFiles && (
+            <ThemeButton
+              variant="primary"
+              size="sm"
+              leftIcon={<UploadCloud className="h-4 w-4" />}
+              isLoading={isUploading}
+              loadingText="Uploading..."
+              onClick={handleTriggerFilePicker}
+            >
+              Upload File
+            </ThemeButton>
+          )}
         </div>
       </div>
 
@@ -471,10 +701,7 @@ export const FolderDetailPage: FC = () => {
             type="text"
             placeholder="Search files in folder..."
             value={searchDoc}
-            onChange={(e) => {
-              setSearchDoc(e.target.value)
-              setDocsPage(1)
-            }}
+            onChange={(e) => setSearchDoc(e.target.value)}
             className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -483,7 +710,7 @@ export const FolderDetailPage: FC = () => {
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Filter className="h-3.5 w-3.5" />
             <span>
-              Showing {filteredDocs.length} of {docsPagination?.total ?? filteredDocs.length} files
+              Showing {filteredDocs.length} of {docsTotalCount} files
             </span>
           </div>
           <ViewToggle view={viewMode} onChange={setViewMode} />
@@ -500,18 +727,20 @@ export const FolderDetailPage: FC = () => {
           <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
             Upload any file type (PDF, DOCX, images, audio, video, ZIP, code, spreadsheets) directly to Neon Object Storage.
           </p>
-          <div className="mt-4">
-            <ThemeButton
-              variant="primary"
-              size="sm"
-              leftIcon={<Plus className="h-3.5 w-3.5" />}
-              isLoading={isUploading}
-              loadingText="Uploading..."
-              onClick={handleTriggerFilePicker}
-            >
-              Upload First File
-            </ThemeButton>
-          </div>
+          {permissions.canUploadFiles && (
+            <div className="mt-4">
+              <ThemeButton
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="h-3.5 w-3.5" />}
+                isLoading={isUploading}
+                loadingText="Uploading..."
+                onClick={handleTriggerFilePicker}
+              >
+                Upload First File
+              </ThemeButton>
+            </div>
+          )}
         </div>
       ) : viewMode === 'list' ? (
         <div className="space-y-4">
@@ -520,20 +749,27 @@ export const FolderDetailPage: FC = () => {
               columns={docColumns}
               data={filteredDocs}
               keyExtractor={(d) => d.id}
+              onRowClick={(doc) =>
+                navigate(
+                  `/workspaces/${workspace?.id || folder.workspaceId}/folders/${folder.id}/files/${doc.id}`
+                )
+              }
               hoverable
             />
           </div>
-          <PaginationControls
-            pagination={docsPagination}
-            onPageChange={setDocsPage}
+          <LoadMorePagination
+            loadedCount={filteredDocs.length}
+            totalCount={docsTotalCount}
+            hasNextPage={hasMoreDocs}
+            isLoadingMore={isFetchingMoreDocs}
+            onLoadMore={() => void fetchMoreDocs()}
             itemLabel="files"
-            isFetching={isDocsFetching}
           />
         </div>
       ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {filteredDocs.map((doc) => (
+            {filteredDocs.map((doc, idx) => (
               <ContentCard
                 key={doc.id}
                 title={doc.name}
@@ -546,19 +782,72 @@ export const FolderDetailPage: FC = () => {
                 author={doc.author}
                 updatedAt={doc.updatedAt}
                 tags={doc.tags}
-                onPreview={() => void handleOpenPresignedUrl(doc.id, false)}
+                onClick={() =>
+                  navigate(
+                    `/workspaces/${workspace?.id || folder.workspaceId}/folders/${folder.id}/files/${doc.id}`
+                  )
+                }
+                onPreview={() => void openFilePreviewAtIndex(idx, filteredDocs)}
                 onDownload={() => void handleOpenPresignedUrl(doc.id, true)}
-                onDelete={() => setDeleteDocTarget({ id: doc.id, name: doc.name })}
+                onDelete={
+                  permissions.canDeleteFiles
+                    ? () => setDeleteDocTarget({ id: doc.id, name: doc.name })
+                    : undefined
+                }
               />
             ))}
           </div>
-          <PaginationControls
-            pagination={docsPagination}
-            onPageChange={setDocsPage}
+          <LoadMorePagination
+            loadedCount={filteredDocs.length}
+            totalCount={docsTotalCount}
+            hasNextPage={hasMoreDocs}
+            isLoadingMore={isFetchingMoreDocs}
+            onLoadMore={() => void fetchMoreDocs()}
             itemLabel="files"
-            isFetching={isDocsFetching}
           />
         </div>
+      )}
+
+      {/* Reusable Universal File Viewer Modal */}
+      {activeViewerFile && (
+        <FileViewerModal
+          isOpen={viewerIndex !== null}
+          onClose={() => {
+            setViewerIndex(null)
+            setViewerUrl(undefined)
+            setViewerError(null)
+          }}
+          file={activeViewerFile}
+          isLoading={isViewerLoading}
+          error={viewerError}
+          loadTextContent={
+            activePreviewRow
+              ? () => folderService.getFileTextContent(activePreviewRow.id)
+              : undefined
+          }
+          onDownload={
+            activePreviewRow
+              ? () => void handleOpenPresignedUrl(activePreviewRow.id, true)
+              : undefined
+          }
+          onOpenExternal={
+            activePreviewRow
+              ? () => void handleOpenPresignedUrl(activePreviewRow.id, false)
+              : undefined
+          }
+          hasPrev={viewerIndex !== null && viewerIndex > 0}
+          hasNext={viewerIndex !== null && viewerIndex < filteredDocs.length - 1}
+          onPrev={() => {
+            if (viewerIndex !== null && viewerIndex > 0) {
+              void openFilePreviewAtIndex(viewerIndex - 1, filteredDocs)
+            }
+          }}
+          onNext={() => {
+            if (viewerIndex !== null && viewerIndex < filteredDocs.length - 1) {
+              void openFilePreviewAtIndex(viewerIndex + 1, filteredDocs)
+            }
+          }}
+        />
       )}
 
       {/* Delete File Confirmation Dialog */}
@@ -571,6 +860,82 @@ export const FolderDetailPage: FC = () => {
         itemType="file"
       />
 
+      {/* Delete Folder Confirmation Dialog (Creator only) */}
+      <DeleteConfirmationDialog
+        isOpen={showDeleteFolderDialog}
+        onClose={() => setShowDeleteFolderDialog(false)}
+        onConfirm={() => void handleConfirmDeleteFolder()}
+        isLoading={isDeletingFolder}
+        itemName={folder.name}
+        itemType="folder"
+      />
+
+      {/* Edit Folder Dialog (Creator only) */}
+      <Dialog.Root open={showEditFolderModal} onOpenChange={setShowEditFolderModal}>
+        <Dialog.Portal>
+          <Dialog.Overlay />
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Edit Folder Settings</DialogTitle>
+              <DialogDescription>
+                Update folder name, description, or visibility settings.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleSaveEditFolder} className="space-y-4">
+              {editFolderError && (
+                <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs font-medium text-destructive">
+                  {editFolderError}
+                </div>
+              )}
+              <ThemeInput
+                label="Folder Name"
+                value={editFolderName}
+                onChange={(e) => setEditFolderName(e.target.value)}
+                required
+              />
+              <ThemeInput
+                label="Description"
+                value={editFolderDesc}
+                onChange={(e) => setEditFolderDesc(e.target.value)}
+              />
+              <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 p-3">
+                <div>
+                  <div className="text-xs font-semibold text-foreground">
+                    Private Folder
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Restrict access to invited folder members only
+                  </div>
+                </div>
+                <Switch
+                  checked={editFolderPrivate}
+                  onCheckedChange={setEditFolderPrivate}
+                />
+              </div>
+              <DialogFooter className="pt-2">
+                <ThemeButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowEditFolderModal(false)}
+                >
+                  Cancel
+                </ThemeButton>
+                <ThemeButton
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  isLoading={isUpdatingFolder}
+                  loadingText="Saving..."
+                >
+                  Save Changes
+                </ThemeButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog.Portal>
+      </Dialog.Root>
+
       {/* Folder Members & Roles Management Dialog */}
       <Dialog.Root open={showMembersModal} onOpenChange={setShowMembersModal}>
         <Dialog.Portal>
@@ -579,127 +944,150 @@ export const FolderDetailPage: FC = () => {
             <DialogHeader>
               <DialogTitle>Folder Members & Roles</DialogTitle>
               <DialogDescription>
-                Assign users and folder permissions for {folder.name}.
+                {permissions.canManageMembers
+                  ? `Assign users and folder permissions for ${folder.name}.`
+                  : `Collaborators enrolled in ${folder.name}. Only the folder creator can modify roles.`}
               </DialogDescription>
             </DialogHeader>
 
-            <form onSubmit={handleInviteMember} className="space-y-3 pb-4 border-b border-border/60">
-              {memberError && (
-                <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-2.5 text-xs font-medium text-destructive">
-                  {memberError}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">
-                    Select User
-                  </label>
-                  <select
-                    value={selectedUserId}
-                    onChange={(e) => {
-                      setSelectedUserId(e.target.value)
-                      if (e.target.value) setInviteEmail('')
-                    }}
-                    className="w-full h-9 px-2.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                  >
-                    <option value="">Choose user...</option>
-                    {availableUsers.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name} ({u.email})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">
-                    Folder Role
-                  </label>
-                  <select
-                    value={inviteRole}
-                    onChange={(e) => setInviteRole(e.target.value as FolderMemberRole)}
-                    className="w-full h-9 px-2.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                  >
-                    <option value="contributor">Contributor (upload/edit/delete)</option>
-                    <option value="editor">Editor (edit metadata)</option>
-                    <option value="viewer">Viewer (read-only)</option>
-                    <option value="creator">Creator (full rights)</option>
-                  </select>
-                </div>
-              </div>
-
-              <ThemeInput
-                label="Or Invite by Email"
-                type="email"
-                placeholder="collaborator@company.com"
-                value={inviteEmail}
-                onChange={(e) => {
-                  setInviteEmail(e.target.value)
-                  if (e.target.value) setSelectedUserId('')
-                }}
-              />
-
-              <ThemeButton
-                type="submit"
-                variant="primary"
-                size="sm"
-                leftIcon={<UserPlus className="h-3.5 w-3.5" />}
-                isLoading={isAddingMember}
-                loadingText="Adding..."
-                className="w-full"
+            {permissions.canManageMembers && (
+              <form
+                onSubmit={handleInviteMember}
+                className="space-y-3 pb-4 border-b border-border/60"
               >
-                Add / Update Collaborator
-              </ThemeButton>
-            </form>
+                {memberError && (
+                  <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-2.5 text-xs font-medium text-destructive">
+                    {memberError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">
+                      Select User
+                    </label>
+                    <select
+                      value={selectedUserId}
+                      onChange={(e) => {
+                        setSelectedUserId(e.target.value)
+                        if (e.target.value) setInviteEmail('')
+                      }}
+                      className="w-full h-9 px-2.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    >
+                      <option value="">Choose user...</option>
+                      {availableUsers.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} ({u.email})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">
+                      Folder Role
+                    </label>
+                    <select
+                      value={inviteRole}
+                      onChange={(e) => setInviteRole(e.target.value as FolderMemberRole)}
+                      className="w-full h-9 px-2.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    >
+                      <option value="contributor">Contributor (upload/edit/delete)</option>
+                      <option value="editor">Editor (edit metadata)</option>
+                      <option value="viewer">Viewer (read-only)</option>
+                      <option value="creator">Creator (full rights)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <ThemeInput
+                  label="Or Invite by Email"
+                  type="email"
+                  placeholder="collaborator@company.com"
+                  value={inviteEmail}
+                  onChange={(e) => {
+                    setInviteEmail(e.target.value)
+                    if (e.target.value) setSelectedUserId('')
+                  }}
+                />
+
+                <ThemeButton
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<UserPlus className="h-3.5 w-3.5" />}
+                  isLoading={isAddingMember}
+                  loadingText="Adding..."
+                  className="w-full"
+                >
+                  Add / Update Collaborator
+                </ThemeButton>
+              </form>
+            )}
 
             <div className="space-y-2 max-h-60 overflow-y-auto pt-3 custom-scrollbar">
-              {members.map((member) => (
-                <div
-                  key={member.userId}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-border bg-background text-xs"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <ThemeAvatar src={member.avatar} name={member.name} size="sm" />
-                    <div className="min-w-0">
-                      <div className="font-semibold text-foreground truncate">
-                        {member.name}
-                      </div>
-                      <div className="text-[10px] text-muted-foreground truncate">
-                        {member.email || member.userId}
+              {members.map((member) => {
+                const isRowCreator =
+                  member.userId === folder.creator?.id || member.role === 'creator'
+                return (
+                  <div
+                    key={member.userId}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-border bg-background text-xs"
+                  >
+                    <div
+                      onClick={() => {
+                        setShowMembersModal(false)
+                        navigate(`/users/${member.userId}`)
+                      }}
+                      className="flex items-center gap-2.5 min-w-0 cursor-pointer group"
+                      title="View user profile"
+                    >
+                      <ThemeAvatar src={member.avatar} name={member.name} size="sm" />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-foreground group-hover:text-primary truncate transition-colors">
+                          {member.name}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground truncate">
+                          {member.email || member.userId}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <select
-                      value={member.role}
-                      onChange={(e) =>
-                        void updateMemberRole({
-                          userId: member.userId,
-                          role: e.target.value as FolderMemberRole,
-                        })
-                      }
-                      className="h-7 px-2 text-[11px] rounded-md border border-border bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                    >
-                      <option value="creator">creator</option>
-                      <option value="contributor">contributor</option>
-                      <option value="editor">editor</option>
-                      <option value="viewer">viewer</option>
-                    </select>
-                    {member.role !== 'creator' && (
-                      <button
-                        type="button"
-                        onClick={() => void removeMember(member.userId)}
-                        className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                        title="Remove from folder"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {permissions.canManageMembers && !isRowCreator ? (
+                        <select
+                          value={member.role}
+                          onChange={(e) =>
+                            void updateMemberRole({
+                              userId: member.userId,
+                              role: e.target.value as FolderMemberRole,
+                            })
+                          }
+                          className="h-7 px-2 text-[11px] rounded-md border border-border bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                        >
+                          <option value="creator">creator</option>
+                          <option value="contributor">contributor</option>
+                          <option value="editor">editor</option>
+                          <option value="viewer">viewer</option>
+                        </select>
+                      ) : (
+                        <RoleBadge role={member.role} size="xs" type="folder" />
+                      )}
+
+                      {permissions.canManageMembers && !isRowCreator && (
+                        <button
+                          type="button"
+                          onClick={() => void removeMember(member.userId)}
+                          className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                          title="Remove from folder"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
 
             <PaginationControls

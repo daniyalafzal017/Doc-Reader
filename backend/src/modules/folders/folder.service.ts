@@ -1,7 +1,12 @@
 import { cache } from '../../config/redis.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
+import {
+  hasFolderPermission,
+  type FolderPermissionSet,
+} from '../../shared/constants/roles.js'
 import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
 import { buildPaginatedResponse } from '../../utils/pagination.js'
+import { NotificationService } from '../notifications/notification.service.js'
 import { UserModel } from '../users/user.model.js'
 import { WorkspaceModel } from '../workspaces/workspace.model.js'
 import { FolderModel } from './folder.model.js'
@@ -11,10 +16,35 @@ import type {
   FolderDocumentSummaryDto,
   FolderDto,
   FolderMemberDto,
+  FolderRow,
   UpdateFolderInput,
 } from './folder.types.js'
 
 const DEFAULT_PAGINATION: PaginationParams = { page: 1, limit: 20, offset: 0 }
+
+async function assertFolderPermission(
+  folderId: string,
+  actingUserId: string | undefined,
+  permission: keyof FolderPermissionSet,
+  errorMessage: string
+): Promise<FolderRow> {
+  const folder = await FolderModel.findRawById(folderId)
+  if (!folder) throw new HttpError(404, `Folder not found: ${folderId}`)
+
+  if (!actingUserId) return folder
+
+  // Folder creator always holds full permissions in the folder
+  if (folder.creator_id === actingUserId) {
+    return folder
+  }
+
+  const role = await FolderModel.resolveUserRole(folderId, actingUserId)
+  if (!hasFolderPermission(role, permission)) {
+    throw new HttpError(403, errorMessage)
+  }
+
+  return folder
+}
 
 export const FolderService = {
   async listByWorkspace(
@@ -34,6 +64,12 @@ export const FolderService = {
   },
 
   async getById(folderId: string, currentUserId?: string): Promise<FolderDto> {
+    await assertFolderPermission(
+      folderId,
+      currentUserId,
+      'canViewFiles',
+      'You do not have access to this folder.'
+    )
     const key = `folders:detail:${folderId}:${currentUserId || 'anon'}`
     return cache.getOrSet(key, 30, async () => {
       const folder = await FolderModel.findById(folderId, currentUserId)
@@ -45,7 +81,8 @@ export const FolderService = {
   async create(
     workspaceId: string,
     input: CreateFolderInput,
-    creatorId: string
+    creatorId: string,
+    creatorName?: string
   ): Promise<FolderDto> {
     const ws = await WorkspaceModel.findById(workspaceId)
     if (!ws) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
@@ -63,44 +100,122 @@ export const FolderService = {
     if (input.members && input.members.length > 0) {
       for (const m of input.members) {
         if (m.userId || m.email) {
-          await this.addMember(id, {
-            userId: m.userId,
-            email: m.email,
-            role: m.role || 'viewer',
-          }).catch(() => {})
+          await this.addMember(
+            id,
+            {
+              userId: m.userId,
+              email: m.email,
+              role: m.role || 'viewer',
+            },
+            creatorId,
+            creatorName
+          ).catch(() => {})
         }
       }
     }
 
     await cache.delByPrefix('folders:')
     await cache.delByPrefix('workspaces:')
+
+    if (!input.isPrivate) {
+      await NotificationService.notifyWorkspaceUsers(workspaceId, {
+        actorUserId: creatorId,
+        actorName: creatorName || 'Workspace Member',
+        workspaceId,
+        folderId: id,
+        entityType: 'folder',
+        entityId: id,
+        eventType: 'folder.created',
+        title: `New folder "${input.name}"`,
+        message: `${creatorName || 'A teammate'} created folder "${input.name}" in ${ws.name}.`,
+      }).catch(() => {})
+    }
+
     return (await FolderModel.findById(id, creatorId))!
   },
 
   async update(
     folderId: string,
     input: UpdateFolderInput,
-    currentUserId?: string
+    currentUserId?: string,
+    actingUserName?: string
   ): Promise<FolderDto> {
+    await assertFolderPermission(
+      folderId,
+      currentUserId,
+      'canManageFolder',
+      'Only the folder creator can update this folder.'
+    )
+
     const updated = await FolderModel.update(folderId, input)
     if (!updated) throw new HttpError(404, `Folder not found: ${folderId}`)
+
     await cache.delByPrefix('folders:')
     await cache.delByPrefix('workspaces:')
+
+    await NotificationService.notifyFolderUsers(folderId, {
+      actorUserId: currentUserId || null,
+      actorName: actingUserName || 'Folder Creator',
+      workspaceId: updated.workspace_id,
+      folderId,
+      entityType: 'folder',
+      entityId: folderId,
+      eventType: 'folder.updated',
+      title: `Folder "${updated.name}" updated`,
+      message: `${actingUserName || 'Folder creator'} updated details for "${updated.name}".`,
+    }).catch(() => {})
+
     return (await FolderModel.findById(folderId, currentUserId))!
   },
 
-  async delete(folderId: string): Promise<{ success: boolean; id: string }> {
+  async delete(
+    folderId: string,
+    currentUserId?: string,
+    actingUserName?: string
+  ): Promise<{ success: boolean; id: string }> {
+    const folder = await assertFolderPermission(
+      folderId,
+      currentUserId,
+      'canManageFolder',
+      'Only the folder creator can delete this folder.'
+    )
+
+    const recipientsBeforeDelete = await FolderModel.findMemberUserIds(folderId)
+
     const deleted = await FolderModel.delete(folderId)
     if (!deleted) throw new HttpError(404, `Folder not found: ${folderId}`)
+
     await cache.delByPrefix('folders:')
     await cache.delByPrefix('workspaces:')
+    await cache.delByPrefix('storage:')
+
+    await NotificationService.notifyUsers({
+      recipientUserIds: recipientsBeforeDelete,
+      actorUserId: currentUserId || null,
+      actorName: actingUserName || 'Folder Creator',
+      workspaceId: folder.workspace_id,
+      folderId,
+      entityType: 'folder',
+      entityId: folderId,
+      eventType: 'folder.deleted',
+      title: `Folder "${folder.name}" deleted`,
+      message: `${actingUserName || 'Folder creator'} deleted folder "${folder.name}".`,
+    }).catch(() => {})
+
     return { success: true, id: folderId }
   },
 
   async listDocuments(
     folderId: string,
-    params: PaginationParams = DEFAULT_PAGINATION
+    params: PaginationParams = DEFAULT_PAGINATION,
+    currentUserId?: string
   ): Promise<PaginatedResponse<FolderDocumentSummaryDto>> {
+    await assertFolderPermission(
+      folderId,
+      currentUserId,
+      'canViewFiles',
+      'You do not have access to this folder.'
+    )
     const key = `folders:docs:${folderId}:p${params.page}:l${params.limit}:s${params.search || ''}`
     return cache.getOrSet(key, 20, async () => {
       const { items, total } = await FolderModel.findDocuments(folderId, params)
@@ -110,8 +225,15 @@ export const FolderService = {
 
   async listMembers(
     folderId: string,
-    params: PaginationParams = DEFAULT_PAGINATION
+    params: PaginationParams = DEFAULT_PAGINATION,
+    currentUserId?: string
   ): Promise<PaginatedResponse<FolderMemberDto>> {
+    await assertFolderPermission(
+      folderId,
+      currentUserId,
+      'canViewFiles',
+      'You do not have access to this folder.'
+    )
     const key = `folders:members:${folderId}:p${params.page}:l${params.limit}:s${params.search || ''}`
     return cache.getOrSet(key, 30, async () => {
       const { items, total } = await FolderModel.findMembers(folderId, params)
@@ -121,10 +243,16 @@ export const FolderService = {
 
   async addMember(
     folderId: string,
-    input: AddFolderMemberInput
+    input: AddFolderMemberInput,
+    actingUserId?: string,
+    actingUserName?: string
   ): Promise<FolderMemberDto> {
-    const folder = await FolderModel.findRawById(folderId)
-    if (!folder) throw new HttpError(404, `Folder not found: ${folderId}`)
+    const folder = await assertFolderPermission(
+      folderId,
+      actingUserId,
+      'canManageMembers',
+      'Only the folder creator can manage folder members.'
+    )
 
     let targetUserId = input.userId
     if (!targetUserId && input.email) {
@@ -141,37 +269,106 @@ export const FolderService = {
     // Ensure user belongs to parent workspace so they can access this folder in navigation
     await WorkspaceModel.upsertMember(folder.workspace_id, targetUserId, 'member')
 
+    const assignedRole = input.role || 'viewer'
     const member = await FolderModel.upsertMember(
       folderId,
       targetUserId,
-      input.role || 'viewer'
+      assignedRole
     )
     await cache.delByPrefix('folders:')
     await cache.delByPrefix('workspaces:')
+
+    await NotificationService.notifyFolderUsers(folderId, {
+      actorUserId: actingUserId || null,
+      actorName: actingUserName || 'Folder Creator',
+      workspaceId: folder.workspace_id,
+      folderId,
+      entityType: 'folder',
+      entityId: folderId,
+      eventType: 'folder.member_added',
+      title: `Added to "${folder.name}"`,
+      message: `${actingUserName || 'Folder creator'} granted ${member.name} (${assignedRole}) access to "${folder.name}".`,
+      extraRecipientIds: [targetUserId],
+      metadata: { targetUserId, role: assignedRole },
+    }).catch(() => {})
+
     return member
   },
 
   async updateMemberRole(
     folderId: string,
     userId: string,
-    role: string
+    role: string,
+    actingUserId?: string,
+    actingUserName?: string
   ): Promise<FolderMemberDto> {
-    const folder = await FolderModel.findRawById(folderId)
-    if (!folder) throw new HttpError(404, `Folder not found: ${folderId}`)
+    const folder = await assertFolderPermission(
+      folderId,
+      actingUserId,
+      'canManageMembers',
+      'Only the folder creator can manage folder members.'
+    )
+
+    if (folder.creator_id === userId && role !== 'creator') {
+      throw new HttpError(400, 'Cannot change the folder creator role.')
+    }
+
     const member = await FolderModel.upsertMember(folderId, userId, role)
     await cache.delByPrefix('folders:')
     await cache.delByPrefix('workspaces:')
+
+    await NotificationService.notifyUsers({
+      recipientUserIds: [userId],
+      actorUserId: actingUserId || null,
+      actorName: actingUserName || 'Folder Creator',
+      workspaceId: folder.workspace_id,
+      folderId,
+      entityType: 'folder',
+      entityId: folderId,
+      eventType: 'folder.member_role_updated',
+      title: `Folder role updated in "${folder.name}"`,
+      message: `${actingUserName || 'Folder creator'} updated your role in "${folder.name}" to ${role}.`,
+      metadata: { targetUserId: userId, role },
+    }).catch(() => {})
+
     return member
   },
 
   async removeMember(
     folderId: string,
-    userId: string
+    userId: string,
+    actingUserId?: string,
+    actingUserName?: string
   ): Promise<{ success: boolean }> {
+    const folder = await assertFolderPermission(
+      folderId,
+      actingUserId,
+      'canManageMembers',
+      'Only the folder creator can manage folder members.'
+    )
+
+    if (folder.creator_id === userId) {
+      throw new HttpError(400, 'Cannot remove the folder creator from the folder.')
+    }
+
     const removed = await FolderModel.removeMember(folderId, userId)
     if (!removed) throw new HttpError(404, 'Folder member not found')
     await cache.delByPrefix('folders:')
     await cache.delByPrefix('workspaces:')
+
+    await NotificationService.notifyUsers({
+      recipientUserIds: [userId],
+      actorUserId: actingUserId || null,
+      actorName: actingUserName || 'Folder Creator',
+      workspaceId: folder.workspace_id,
+      folderId,
+      entityType: 'folder',
+      entityId: folderId,
+      eventType: 'folder.member_removed',
+      title: `Removed from "${folder.name}"`,
+      message: `${actingUserName || 'Folder creator'} removed your access to "${folder.name}".`,
+    }).catch(() => {})
+
     return { success: true }
   },
 }

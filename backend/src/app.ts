@@ -19,12 +19,25 @@ import { meetingsRouter } from './modules/meetings/meeting.routes.js'
 import { trashRouter } from './modules/trash/trash.routes.js'
 import { settingsRouter } from './modules/settings/settings.routes.js'
 import { adminRouter } from './modules/admin/admin.routes.js'
+import { notificationsRouter } from './modules/notifications/notification.routes.js'
 
 export function createApp() {
   const app = express()
 
   app.use(helmet())
-  app.use(compression())
+  app.use(
+    compression({
+      filter: (req, res) => {
+        if (
+          req.headers.accept?.includes('text/event-stream') ||
+          req.path.includes('/notifications/stream')
+        ) {
+          return false
+        }
+        return compression.filter(req, res)
+      },
+    })
+  )
   app.use(
     cors({
       origin: [env.frontendUrl, 'http://localhost:5173', 'http://127.0.0.1:5173'],
@@ -60,6 +73,7 @@ export function createApp() {
   app.use('/api/meetings', meetingsRouter)
   app.use('/api/trash', trashRouter)
   app.use('/api/settings', settingsRouter)
+  app.use('/api/notifications', notificationsRouter)
 
   app.use(notFoundHandler)
   app.use(errorHandler)

@@ -12,6 +12,11 @@ export const MeetingController = {
     res.json(await MeetingService.list(workspaceId, pagination))
   }),
 
+  getById: asyncHandler(async (req: Request, res: Response) => {
+    const meetingId = String(req.params.meetingId)
+    res.json(await MeetingService.getById(meetingId))
+  }),
+
   create: asyncHandler(async (req: Request, res: Response) => {
     const meeting = await MeetingService.create(
       req.body as CreateMeetingInput,

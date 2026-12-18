@@ -2,6 +2,32 @@ export type SystemRole = 'superadmin' | 'admin' | 'user'
 export type WorkspaceRole = 'creator' | 'admin' | 'member'
 export type FolderMemberRole = 'creator' | 'contributor' | 'editor' | 'viewer'
 
+export interface FolderPermissionSet {
+  canManageFolder: boolean
+  canManageMembers: boolean
+  canUploadFiles: boolean
+  canEditFiles: boolean
+  canDeleteFiles: boolean
+  canViewFiles: boolean
+}
+
+export interface NotificationItem {
+  id: string
+  recipientUserId: string
+  actorUserId: string | null
+  actorName: string | null
+  workspaceId: string | null
+  folderId: string | null
+  entityType: string
+  entityId: string | null
+  eventType: string
+  title: string
+  message: string
+  metadata: Record<string, unknown>
+  isRead: boolean
+  createdAt: string
+}
+
 export interface PaginationMeta {
   page: number
   limit: number
@@ -22,14 +48,28 @@ export interface PaginationQueryParams {
   search?: string
 }
 
+export interface UserProfileStats {
+  workspacesCount: number
+  foldersCount: number
+  documentsCount: number
+  storageUsedBytes: number
+}
+
 export interface UserAccount {
   id: string
   name: string
   email: string
   role: SystemRole | string
   avatar?: string
+  coverImage?: string
   designation?: string
   department?: string
+  bio?: string
+  phone?: string
+  location?: string
+  createdAt?: string
+  updatedAt?: string
+  stats?: UserProfileStats
 }
 
 export interface DocumentAuthor {
@@ -81,6 +121,7 @@ export interface WorkspaceFolder {
   filesCount: number
   membersCount: number
   currentUserRole?: FolderMemberRole | string | null
+  permissions?: FolderPermissionSet
   creator: DocumentAuthor
 }
 

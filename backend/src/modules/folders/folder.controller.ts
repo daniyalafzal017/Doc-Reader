@@ -26,7 +26,8 @@ export const FolderController = {
     const folder = await FolderService.create(
       workspaceId,
       req.body as CreateFolderInput,
-      creatorId
+      creatorId,
+      req.user?.name
     )
     res.status(201).json(folder)
   }),
@@ -42,28 +43,29 @@ export const FolderController = {
     const updated = await FolderService.update(
       folderId,
       req.body as UpdateFolderInput,
-      req.user?.id
+      req.user?.id,
+      req.user?.name
     )
     res.json(updated)
   }),
 
   remove: asyncHandler(async (req: Request, res: Response) => {
     const folderId = String(req.params.folderId)
-    const result = await FolderService.delete(folderId)
+    const result = await FolderService.delete(folderId, req.user?.id, req.user?.name)
     res.json(result)
   }),
 
   listDocuments: asyncHandler(async (req: Request, res: Response) => {
     const folderId = String(req.params.folderId)
     const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
-    const docs = await FolderService.listDocuments(folderId, pagination)
+    const docs = await FolderService.listDocuments(folderId, pagination, req.user?.id)
     res.json(docs)
   }),
 
   listMembers: asyncHandler(async (req: Request, res: Response) => {
     const folderId = String(req.params.folderId)
     const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
-    const members = await FolderService.listMembers(folderId, pagination)
+    const members = await FolderService.listMembers(folderId, pagination, req.user?.id)
     res.json(members)
   }),
 
@@ -71,7 +73,9 @@ export const FolderController = {
     const folderId = String(req.params.folderId)
     const member = await FolderService.addMember(
       folderId,
-      req.body as AddFolderMemberInput
+      req.body as AddFolderMemberInput,
+      req.user?.id,
+      req.user?.name
     )
     res.status(201).json(member)
   }),
@@ -80,14 +84,25 @@ export const FolderController = {
     const folderId = String(req.params.folderId)
     const userId = String(req.params.userId)
     const { role } = req.body as { role: string }
-    const member = await FolderService.updateMemberRole(folderId, userId, role)
+    const member = await FolderService.updateMemberRole(
+      folderId,
+      userId,
+      role,
+      req.user?.id,
+      req.user?.name
+    )
     res.json(member)
   }),
 
   removeMember: asyncHandler(async (req: Request, res: Response) => {
     const folderId = String(req.params.folderId)
     const userId = String(req.params.userId)
-    const result = await FolderService.removeMember(folderId, userId)
+    const result = await FolderService.removeMember(
+      folderId,
+      userId,
+      req.user?.id,
+      req.user?.name
+    )
     res.json(result)
   }),
 }

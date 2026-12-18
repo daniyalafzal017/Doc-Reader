@@ -51,6 +51,24 @@ export const FOLDER_ROLE_PERMISSIONS: Record<FolderMemberRole, FolderPermissionS
   },
 }
 
+export const EMPTY_FOLDER_PERMISSIONS: FolderPermissionSet = {
+  canManageFolder: false,
+  canManageMembers: false,
+  canUploadFiles: false,
+  canEditFiles: false,
+  canDeleteFiles: false,
+  canViewFiles: false,
+}
+
+export function getFolderPermissions(
+  role: FolderMemberRole | string | undefined | null
+): FolderPermissionSet {
+  if (!role || !(role in FOLDER_ROLE_PERMISSIONS)) {
+    return { ...EMPTY_FOLDER_PERMISSIONS }
+  }
+  return { ...FOLDER_ROLE_PERMISSIONS[role as FolderMemberRole] }
+}
+
 export function hasFolderPermission(
   role: FolderMemberRole | string | undefined | null,
   permission: keyof FolderPermissionSet

@@ -1,5 +1,7 @@
+import { HttpError } from '../../middlewares/error.middleware.js'
 import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
 import { buildPaginatedResponse } from '../../utils/pagination.js'
+import { NotificationService } from '../notifications/notification.service.js'
 import { MeetingModel } from './meeting.model.js'
 import type { CreateMeetingInput, MeetingDto } from './meeting.types.js'
 
@@ -14,13 +16,19 @@ export const MeetingService = {
     return buildPaginatedResponse(items, total, params.page, params.limit)
   },
 
+  async getById(meetingId: string): Promise<MeetingDto> {
+    const meeting = await MeetingModel.findById(meetingId)
+    if (!meeting) throw new HttpError(404, `Meeting not found: ${meetingId}`)
+    return meeting
+  },
+
   async create(
     input: CreateMeetingInput,
     hostId = 'usr-1',
     hostName = 'Alex River'
   ): Promise<MeetingDto> {
     const workspaceId = input.workspaceId || 'ws-1'
-    return MeetingModel.create({
+    const meeting = await MeetingModel.create({
       id: `meet-${Date.now()}`,
       workspaceId,
       title: input.title || 'Live Workspace Huddle',
@@ -28,6 +36,20 @@ export const MeetingService = {
       hostId,
       hostName,
     })
+
+    await NotificationService.notifyWorkspaceUsers(workspaceId, {
+      actorUserId: hostId,
+      actorName: hostName,
+      workspaceId,
+      entityType: 'meeting',
+      entityId: meeting.id,
+      eventType: 'meeting.started',
+      title: `Live meeting: ${meeting.title}`,
+      message: `${hostName} started "${meeting.title}".`,
+      metadata: { roomUri: meeting.roomUri },
+    }).catch(() => {})
+
+    return meeting
   },
 
   async end(meetingId: string): Promise<{ success: boolean }> {

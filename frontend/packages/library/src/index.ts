@@ -37,6 +37,8 @@ export * from './components/RoleBadge'
 export * from './components/DataTable'
 export * from './components/ContentCard'
 export * from './components/ViewToggle'
+export * from './components/FileViewer'
+export * from './components/LoadMorePagination'
 
 // Reusable Confirmation Dialogs
 export * from './components/ConfirmationDialog'

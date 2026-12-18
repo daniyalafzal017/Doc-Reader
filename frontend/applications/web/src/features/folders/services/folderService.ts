@@ -9,11 +9,28 @@ import type {
   UserAccount,
   UploadFilePayload,
   AddFolderMemberPayload,
+  UpdateFolderPayload,
 } from '../types'
 
 export const folderService = {
   getFolderById: async (folderId: string): Promise<WorkspaceFolder> => {
     return apiClient.get<WorkspaceFolder>(API_ENDPOINTS.FOLDERS.DETAIL(folderId))
+  },
+
+  updateFolder: async (
+    folderId: string,
+    payload: UpdateFolderPayload
+  ): Promise<WorkspaceFolder> => {
+    return apiClient.patch<WorkspaceFolder, UpdateFolderPayload>(
+      API_ENDPOINTS.FOLDERS.UPDATE(folderId),
+      payload
+    )
+  },
+
+  deleteFolder: async (folderId: string): Promise<{ success: boolean; id: string }> => {
+    return apiClient.delete<{ success: boolean; id: string }>(
+      API_ENDPOINTS.FOLDERS.DELETE(folderId)
+    )
   },
 
   getFolderDocuments: async (
@@ -59,6 +76,10 @@ export const folderService = {
     return apiClient.get<{ id: string; name: string; url: string }>(
       API_ENDPOINTS.DOCUMENTS.DOWNLOAD_URL(documentId)
     )
+  },
+
+  getFileTextContent: async (documentId: string): Promise<string> => {
+    return apiClient.getText(API_ENDPOINTS.DOCUMENTS.CONTENT(documentId))
   },
 
   deleteDocument: async (

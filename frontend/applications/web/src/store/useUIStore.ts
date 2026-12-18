@@ -2,6 +2,11 @@ import { create } from 'zustand'
 
 export type ThemeMode = 'dark' | 'light'
 
+export interface UINotice {
+  message: string
+  type: 'info' | 'warning' | 'error'
+}
+
 interface UIState {
   theme: ThemeMode
   toggleTheme: () => void
@@ -9,6 +14,9 @@ interface UIState {
   isSidebarCollapsed: boolean
   toggleSidebar: () => void
   setSidebarCollapsed: (collapsed: boolean) => void
+  notice: UINotice | null
+  showNotice: (message: string, type?: UINotice['type']) => void
+  clearNotice: () => void
 }
 
 const THEME_STORAGE_KEY = 'intelli_theme'
@@ -41,6 +49,10 @@ const getInitialSidebarState = (): boolean => {
 export const useUIStore = create<UIState>((set) => ({
   theme: getInitialTheme(),
   isSidebarCollapsed: getInitialSidebarState(),
+  notice: null,
+
+  showNotice: (message, type = 'info') => set({ notice: { message, type } }),
+  clearNotice: () => set({ notice: null }),
 
   toggleTheme: () =>
     set((state) => {

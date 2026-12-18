@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -57,6 +58,77 @@ export function useManageWorkspaces(
     isError: workspacesQuery.isError,
     error: workspacesQuery.error,
     refetch: workspacesQuery.refetch,
+    createWorkspace: createMutation.mutateAsync,
+    isCreating: createMutation.isPending,
+    deleteWorkspace: deleteMutation.mutateAsync,
+    isDeleting: deleteMutation.isPending,
+    leaveWorkspace: leaveMutation.mutateAsync,
+    isLeaving: leaveMutation.isPending,
+  }
+}
+
+export function useInfiniteManageWorkspaces(
+  options: { limit?: number; search?: string } = {}
+) {
+  const queryClient = useQueryClient()
+  const { user, isAuthenticated } = useAuthStore()
+  const userId = user?.id || ''
+  const limit = options.limit ?? 10
+  const search = options.search?.trim() || undefined
+
+  const infiniteQuery = useInfiniteQuery({
+    queryKey: ['workspaces', 'list-infinite', userId || 'anon', { limit, search: search || '' }],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      manageWorkspacesService.getUserWorkspaces({
+        page: pageParam,
+        limit,
+        search,
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination.hasNextPage ? lastPage.pagination.page + 1 : undefined,
+    enabled: isAuthenticated,
+  })
+
+  const createMutation = useMutation({
+    mutationFn: (payload: CreateWorkspacePayload) =>
+      workspaceService.createWorkspace(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (workspaceId: string) =>
+      manageWorkspacesService.deleteWorkspace(workspaceId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+    },
+  })
+
+  const leaveMutation = useMutation({
+    mutationFn: (workspaceId: string) =>
+      manageWorkspacesService.leaveWorkspace(workspaceId, userId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+    },
+  })
+
+  const pages = infiniteQuery.data?.pages || []
+  const workspaces = pages.flatMap((p) => p.data)
+  const lastPagination = pages[pages.length - 1]?.pagination
+
+  return {
+    workspaces,
+    totalCount: lastPagination?.total ?? workspaces.length,
+    hasNextPage: Boolean(infiniteQuery.hasNextPage),
+    isLoading: infiniteQuery.isLoading,
+    isFetching: infiniteQuery.isFetching,
+    isFetchingNextPage: infiniteQuery.isFetchingNextPage,
+    fetchNextPage: infiniteQuery.fetchNextPage,
+    isError: infiniteQuery.isError,
+    error: infiniteQuery.error,
+    refetch: infiniteQuery.refetch,
     createWorkspace: createMutation.mutateAsync,
     isCreating: createMutation.isPending,
     deleteWorkspace: deleteMutation.mutateAsync,

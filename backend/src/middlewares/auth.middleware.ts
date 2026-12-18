@@ -31,9 +31,11 @@ export async function attachUser(
 ): Promise<void> {
   try {
     const authHeader = req.headers.authorization
+    const queryToken =
+      typeof req.query?.token === 'string' ? req.query.token.trim() : undefined
     const bearerToken = authHeader?.startsWith('Bearer ')
       ? authHeader.slice(7).trim()
-      : undefined
+      : queryToken || undefined
 
     if (bearerToken) {
       const cacheKey = `session:jwt:${hashSessionKey(bearerToken)}`

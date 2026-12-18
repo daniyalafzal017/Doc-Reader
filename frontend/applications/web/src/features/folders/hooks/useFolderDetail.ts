@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -11,6 +12,7 @@ import type {
   UploadFilePayload,
   AddFolderMemberPayload,
   FolderMemberRole,
+  UpdateFolderPayload,
 } from '../types'
 
 export const useUsers = (
@@ -116,6 +118,22 @@ export const useFolderDetail = (
     onSuccess: invalidateFolderScope,
   })
 
+  const updateFolderMutation = useMutation({
+    mutationFn: (payload: UpdateFolderPayload) => {
+      if (!folderId) throw new Error('No folder selected')
+      return folderService.updateFolder(folderId, payload)
+    },
+    onSuccess: invalidateFolderScope,
+  })
+
+  const deleteFolderMutation = useMutation({
+    mutationFn: () => {
+      if (!folderId) throw new Error('No folder selected')
+      return folderService.deleteFolder(folderId)
+    },
+    onSuccess: invalidateFolderScope,
+  })
+
   return {
     folder: folderQuery.data || null,
     documents: documentsQuery.data?.data || [],
@@ -135,5 +153,45 @@ export const useFolderDetail = (
     isAddingMember: addMemberMutation.isPending,
     updateMemberRole: updateMemberRoleMutation.mutateAsync,
     removeMember: removeMemberMutation.mutateAsync,
+    updateFolder: updateFolderMutation.mutateAsync,
+    isUpdatingFolder: updateFolderMutation.isPending,
+    deleteFolder: deleteFolderMutation.mutateAsync,
+    isDeletingFolder: deleteFolderMutation.isPending,
+  }
+}
+
+export const useInfiniteFolderDocuments = (
+  folderId?: string,
+  options: { limit?: number; search?: string } = {}
+) => {
+  const limit = options.limit ?? 12
+  const search = options.search?.trim() || undefined
+
+  const infiniteQuery = useInfiniteQuery({
+    queryKey: ['folders', 'docs-infinite', folderId || '', { limit, search: search || '' }],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      folderService.getFolderDocuments(folderId!, {
+        page: pageParam,
+        limit,
+        search,
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination.hasNextPage ? lastPage.pagination.page + 1 : undefined,
+    enabled: Boolean(folderId),
+  })
+
+  const pages = infiniteQuery.data?.pages || []
+  const documents = pages.flatMap((p) => p.data)
+  const lastPagination = pages[pages.length - 1]?.pagination
+
+  return {
+    documents,
+    totalCount: lastPagination?.total ?? documents.length,
+    hasNextPage: Boolean(infiniteQuery.hasNextPage),
+    isLoading: infiniteQuery.isLoading,
+    isFetchingNextPage: infiniteQuery.isFetchingNextPage,
+    fetchNextPage: infiniteQuery.fetchNextPage,
+    refetch: infiniteQuery.refetch,
   }
 }

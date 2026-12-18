@@ -105,6 +105,44 @@ export const MeetingModel = {
     }
   },
 
+  async findById(meetingId: string): Promise<MeetingDto | null> {
+    const res = await query<{
+      id: string
+      workspace_id: string
+      title: string
+      room_uri: string
+      is_live: boolean
+      participants_count: number
+      created_at: string
+      host_id: string | null
+      host_name: string | null
+      host_avatar: string | null
+    }>(
+      `SELECT m.*, up.name AS host_name, up.avatar AS host_avatar
+       FROM meetings m
+       LEFT JOIN user_profiles up ON up.id = m.host_id
+       WHERE m.id = $1
+       LIMIT 1`,
+      [meetingId]
+    )
+    const r = res.rows[0]
+    if (!r) return null
+    return {
+      id: r.id,
+      workspaceId: r.workspace_id,
+      title: r.title,
+      roomUri: r.room_uri,
+      isLive: r.is_live,
+      participantsCount: r.participants_count,
+      createdAt: r.created_at,
+      host: {
+        id: r.host_id || 'usr-1',
+        name: r.host_name || 'Alex River',
+        avatar: r.host_avatar || '',
+      },
+    }
+  },
+
   async end(meetingId: string): Promise<void> {
     await query(
       `UPDATE meetings SET is_live = FALSE, ended_at = NOW() WHERE id = $1`,

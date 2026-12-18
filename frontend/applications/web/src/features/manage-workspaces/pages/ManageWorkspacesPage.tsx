@@ -27,21 +27,23 @@ import {
   DialogDescription,
   DialogFooter,
   Spinner,
+  LoadMorePagination,
 } from '@packages/library'
-import { useManageWorkspaces } from '../hooks/useManageWorkspaces'
-import { PaginationControls } from '../../../components/common/PaginationControls'
+import { useInfiniteManageWorkspaces } from '../hooks/useManageWorkspaces'
 import type { WorkspaceWithUserMeta } from '../types'
 
 export const ManageWorkspacesPage: FC = () => {
   const navigate = useNavigate()
-  const [page, setPage] = useState(1)
   const [searchQuery, setSearchQuery] = useState('')
 
   const {
     workspaces,
-    pagination,
+    totalCount,
+    hasNextPage,
     isLoading,
     isFetching,
+    isFetchingNextPage,
+    fetchNextPage,
     createWorkspace,
     isCreating,
     deleteWorkspace,
@@ -49,8 +51,7 @@ export const ManageWorkspacesPage: FC = () => {
     leaveWorkspace,
     isLeaving,
     refetch,
-  } = useManageWorkspaces({
-    page,
+  } = useInfiniteManageWorkspaces({
     limit: 10,
     search: searchQuery.trim() || undefined,
   })
@@ -140,10 +141,7 @@ export const ManageWorkspacesPage: FC = () => {
               type="text"
               placeholder="Search workspaces..."
               value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value)
-                setPage(1)
-              }}
+              onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             />
           </div>
@@ -324,11 +322,13 @@ export const ManageWorkspacesPage: FC = () => {
             })}
           </div>
 
-          <PaginationControls
-            pagination={pagination}
-            onPageChange={setPage}
+          <LoadMorePagination
+            loadedCount={workspaces.length}
+            totalCount={totalCount}
+            hasNextPage={hasNextPage}
+            isLoadingMore={isFetchingNextPage}
+            onLoadMore={() => void fetchNextPage()}
             itemLabel="workspaces"
-            isFetching={isFetching}
           />
         </div>
       )}

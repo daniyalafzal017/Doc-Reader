@@ -2,15 +2,20 @@ import { env } from '../../config/environment.js'
 import { cache } from '../../config/redis.js'
 import {
   deleteObject,
+  getObjectBuffer,
   getPresignedDownloadUrl,
   uploadObject,
 } from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
-import { hasFolderPermission } from '../../shared/constants/roles.js'
+import {
+  hasFolderPermission,
+  type FolderPermissionSet,
+} from '../../shared/constants/roles.js'
 import type { PaginatedResponse } from '../../shared/types/common.types.js'
 import { classifyFileCategory, extractExtension } from '../../utils/fileTypes.js'
 import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { FolderModel } from '../folders/folder.model.js'
+import { NotificationService } from '../notifications/notification.service.js'
 import { FileModel, toFileDto } from './file.model.js'
 import type {
   FileDto,
@@ -19,24 +24,41 @@ import type {
   UploadFileInput,
 } from './file.types.js'
 
+async function verifyFolderFilePermission(
+  folderId: string,
+  actingUserId: string | undefined,
+  permission: keyof FolderPermissionSet,
+  errorMessage: string
+) {
+  const folder = await FolderModel.findRawById(folderId)
+  if (!actingUserId || !folder) return folder
+  // Creator of the folder has full permissions over all files inside it
+  if (folder.creator_id === actingUserId) return folder
+
+  const role = await FolderModel.resolveUserRole(folderId, actingUserId)
+  if (!hasFolderPermission(role, permission)) {
+    throw new HttpError(403, errorMessage)
+  }
+  return folder
+}
+
 export const FileService = {
-  async upload(input: UploadFileInput, actingUserId?: string): Promise<FileDto> {
+  async upload(
+    input: UploadFileInput,
+    actingUserId?: string,
+    actingUserName?: string
+  ): Promise<FileDto> {
     const folderId = input.folderId || 'f-only-me'
-    const folder = await FolderModel.findRawById(folderId)
+    const folder = await verifyFolderFilePermission(
+      folderId,
+      actingUserId,
+      'canUploadFiles',
+      'You do not have permission to upload files to this folder.'
+    )
 
     let workspaceId = input.workspaceId
     if (!workspaceId) {
       workspaceId = folder?.workspace_id || 'ws-1'
-    }
-
-    if (actingUserId && folder) {
-      const role = await FolderModel.getMemberRole(folderId, actingUserId)
-      if (role && !hasFolderPermission(role, 'canUploadFiles')) {
-        throw new HttpError(
-          403,
-          `Folder role "${role}" does not have permission to upload files.`
-        )
-      }
     }
 
     const fileBuffer = input.fileBuffer
@@ -86,12 +108,33 @@ export const FileService = {
     await cache.delByPrefix('folders:')
     await cache.delByPrefix('workspaces:')
     await cache.delByPrefix('storage:')
+
+    const folderName = folder?.name || 'folder'
+    await NotificationService.notifyFolderUsers(folderId, {
+      actorUserId: actingUserId || null,
+      actorName: actingUserName || 'Teammate',
+      workspaceId,
+      folderId,
+      entityType: 'file',
+      entityId: fileId,
+      eventType: 'file.uploaded',
+      title: `New file "${fileName}"`,
+      message: `${actingUserName || 'A collaborator'} uploaded "${fileName}" to ${folderName}.`,
+      metadata: { fileName, fileCategory, extension },
+    }).catch(() => {})
+
     return toFileDto(row)
   },
 
-  async getById(fileId: string): Promise<FileDto> {
+  async getById(fileId: string, actingUserId?: string): Promise<FileDto> {
     const row = await FileModel.findById(fileId)
     if (!row) throw new HttpError(404, `File not found: ${fileId}`)
+    await verifyFolderFilePermission(
+      row.folder_id,
+      actingUserId,
+      'canViewFiles',
+      'You do not have access to this file.'
+    )
     const downloadUrl = await getPresignedDownloadUrl(
       row.storage_key,
       3600,
@@ -100,9 +143,15 @@ export const FileService = {
     return toFileDto(row, downloadUrl)
   },
 
-  async getDownloadUrl(fileId: string) {
+  async getDownloadUrl(fileId: string, actingUserId?: string) {
     const row = await FileModel.findById(fileId)
     if (!row) throw new HttpError(404, `File not found: ${fileId}`)
+    await verifyFolderFilePermission(
+      row.folder_id,
+      actingUserId,
+      'canViewFiles',
+      'You do not have access to this file.'
+    )
     const expiresIn = 3600
     const url = await getPresignedDownloadUrl(
       row.storage_key,
@@ -117,6 +166,33 @@ export const FileService = {
       fileCategory: row.file_category,
       expiresIn,
       url,
+    }
+  },
+
+  async getContent(
+    fileId: string,
+    actingUserId?: string
+  ): Promise<{
+    buffer: Buffer
+    contentType: string
+    fileName: string
+  }> {
+    const row = await FileModel.findById(fileId)
+    if (!row) throw new HttpError(404, `File not found: ${fileId}`)
+    await verifyFolderFilePermission(
+      row.folder_id,
+      actingUserId,
+      'canViewFiles',
+      'You do not have access to this file.'
+    )
+    const { buffer, contentType } = await getObjectBuffer(
+      row.storage_key,
+      row.storage_bucket
+    )
+    return {
+      buffer,
+      contentType: row.mime_type || contentType,
+      fileName: row.name,
     }
   },
 
@@ -135,44 +211,53 @@ export const FileService = {
   async update(
     fileId: string,
     input: UpdateFileInput,
-    actingUserId?: string
+    actingUserId?: string,
+    actingUserName?: string
   ): Promise<FileDto> {
     const existing = await FileModel.findById(fileId)
     if (!existing) throw new HttpError(404, `File not found: ${fileId}`)
 
-    if (actingUserId) {
-      const role = await FolderModel.getMemberRole(existing.folder_id, actingUserId)
-      if (role && !hasFolderPermission(role, 'canEditFiles')) {
-        throw new HttpError(
-          403,
-          `Folder role "${role}" does not have permission to edit files.`
-        )
-      }
-    }
+    await verifyFolderFilePermission(
+      existing.folder_id,
+      actingUserId,
+      'canEditFiles',
+      'You do not have permission to edit files in this folder.'
+    )
 
     const updated = await FileModel.update(fileId, input)
     await cache.delByPrefix('folders:')
     await cache.delByPrefix('workspaces:')
+
+    await NotificationService.notifyFolderUsers(existing.folder_id, {
+      actorUserId: actingUserId || null,
+      actorName: actingUserName || 'Teammate',
+      workspaceId: existing.workspace_id,
+      folderId: existing.folder_id,
+      entityType: 'file',
+      entityId: fileId,
+      eventType: 'file.updated',
+      title: `File "${updated?.name || existing.name}" updated`,
+      message: `${actingUserName || 'A collaborator'} updated "${updated?.name || existing.name}".`,
+    }).catch(() => {})
+
     return toFileDto(updated!)
   },
 
   async delete(
     fileId: string,
     permanent: boolean,
-    actingUserId?: string
+    actingUserId?: string,
+    actingUserName?: string
   ): Promise<{ success: boolean; permanent: boolean; id: string }> {
     const existing = await FileModel.findById(fileId)
     if (!existing) throw new HttpError(404, `File not found: ${fileId}`)
 
-    if (actingUserId) {
-      const role = await FolderModel.getMemberRole(existing.folder_id, actingUserId)
-      if (role && !hasFolderPermission(role, 'canDeleteFiles')) {
-        throw new HttpError(
-          403,
-          `Folder role "${role}" does not have permission to delete files.`
-        )
-      }
-    }
+    await verifyFolderFilePermission(
+      existing.folder_id,
+      actingUserId,
+      'canDeleteFiles',
+      'You do not have permission to delete files in this folder.'
+    )
 
     if (permanent) {
       await deleteObject(existing.storage_key, existing.storage_bucket)
@@ -188,6 +273,19 @@ export const FileService = {
     await cache.delByPrefix('folders:')
     await cache.delByPrefix('workspaces:')
     await cache.delByPrefix('storage:')
+
+    await NotificationService.notifyFolderUsers(existing.folder_id, {
+      actorUserId: actingUserId || null,
+      actorName: actingUserName || 'Teammate',
+      workspaceId: existing.workspace_id,
+      folderId: existing.folder_id,
+      entityType: 'file',
+      entityId: existing.id,
+      eventType: 'file.deleted',
+      title: `File "${existing.name}" removed`,
+      message: `${actingUserName || 'A collaborator'} ${permanent ? 'permanently deleted' : 'moved to trash'} "${existing.name}".`,
+    }).catch(() => {})
+
     return { success: true, permanent, id: existing.id }
   },
 }

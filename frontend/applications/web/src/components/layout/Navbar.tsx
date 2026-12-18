@@ -1,6 +1,6 @@
 import { useState, useRef, type FC, type FormEvent, type ChangeEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ThemeToggle,
   ThemeButton,
@@ -31,24 +31,28 @@ import {
 } from '../../features/workspace/hooks/useWorkspace'
 import { workspaceService } from '../../features/workspace/services/workspaceService'
 import { folderService } from '../../features/folders/services/folderService'
+import { contentService } from '../../features/content/services/contentService'
+import { NotificationBell } from '../../features/notifications/components/NotificationBell'
 import { queryKeys } from '../../config/queryKeys'
 import {
   Search,
   Plus,
   UploadCloud,
-  Bell,
   Command,
   PanelLeftClose,
   Layers,
   Sparkles,
   ShieldCheck,
   Folder,
+  FileText,
   HardDrive,
   Trash2,
   Settings,
   Video,
   Briefcase,
   Lock,
+  User,
+  Users,
 } from 'lucide-react'
 
 interface NavbarProps {
@@ -71,6 +75,14 @@ const SECONDARY_ROUTES: Record<
   '/settings': {
     label: 'Settings',
     icon: <Settings className="h-3.5 w-3.5" />,
+  },
+  '/profile': {
+    label: 'My Profile',
+    icon: <User className="h-3.5 w-3.5" />,
+  },
+  '/users': {
+    label: 'People',
+    icon: <Users className="h-3.5 w-3.5" />,
   },
   '/meetings': {
     label: 'Meetings',
@@ -102,10 +114,17 @@ export const Navbar: FC<NavbarProps> = ({
   const [isUploading, setIsUploading] = useState(false)
 
   const wsMatch = location.pathname.match(
-    /^\/workspaces\/([^/]+)(?:\/folders\/([^/]+))?/
+    /^\/workspaces\/([^/]+)(?:\/folders\/([^/]+))?(?:\/files\/([^/]+))?/
   )
   const routeWorkspaceId = wsMatch ? wsMatch[1] : null
   const routeFolderId = wsMatch ? wsMatch[2] : null
+  const routeFileId = wsMatch ? wsMatch[3] : null
+
+  const { data: currentContentFile } = useQuery({
+    queryKey: queryKeys.documents.detail(routeFileId || undefined),
+    queryFn: () => contentService.getFileById(routeFileId!),
+    enabled: Boolean(routeFileId),
+  })
 
   const currentWorkspace =
     workspaces.find((ws) => ws.id === routeWorkspaceId) || workspaces[0]
@@ -322,6 +341,18 @@ export const Navbar: FC<NavbarProps> = ({
                 </>
               )}
 
+              {routeFileId && currentContentFile && (
+                <>
+                  <BreadcrumbSeparator />
+                  <BreadcrumbItem>
+                    <BreadcrumbPage className="flex items-center gap-1.5 max-w-[180px] sm:max-w-[260px] truncate">
+                      <FileText className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{currentContentFile.name}</span>
+                    </BreadcrumbPage>
+                  </BreadcrumbItem>
+                </>
+              )}
+
               {secondaryTabInfo && (
                 <>
                   <BreadcrumbSeparator />
@@ -397,13 +428,7 @@ export const Navbar: FC<NavbarProps> = ({
           </ThemeButton>
         )}
 
-        <button
-          onClick={() => navigate('/settings')}
-          className="h-9 w-9 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors relative"
-          title="Settings & Alerts"
-        >
-          <Bell className="h-4 w-4" />
-        </button>
+        <NotificationBell />
 
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
 
@@ -412,8 +437,8 @@ export const Navbar: FC<NavbarProps> = ({
           name={user?.name || 'User'}
           size="sm"
           className="cursor-pointer hover:ring-2 hover:ring-primary/50 transition-all ml-0.5"
-          onClick={() => navigate('/settings')}
-          title={`${user?.name || 'User'} • Click for Settings`}
+          onClick={() => navigate('/profile')}
+          title={`${user?.name || 'User'} • View Profile`}
         />
       </div>
 

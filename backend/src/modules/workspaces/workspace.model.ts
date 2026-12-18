@@ -40,8 +40,7 @@ async function hydrateWorkspacesBatch(
       `SELECT f.workspace_id,
               COUNT(*) FILTER (
                 WHERE $2::text IS NULL
-                   OR NOT f.is_private
-                   OR w.owner_id = $2
+                   OR f.creator_id = $2
                    OR EXISTS (
                      SELECT 1 FROM folder_members fm
                      WHERE fm.folder_id = f.id AND fm.user_id = $2
@@ -51,8 +50,7 @@ async function hydrateWorkspacesBatch(
                 ARRAY_AGG(f.id ORDER BY f.is_private DESC, f.created_at ASC)
                 FILTER (
                   WHERE $2::text IS NULL
-                     OR NOT f.is_private
-                     OR w.owner_id = $2
+                     OR f.creator_id = $2
                      OR EXISTS (
                        SELECT 1 FROM folder_members fm
                        WHERE fm.folder_id = f.id AND fm.user_id = $2
@@ -60,7 +58,6 @@ async function hydrateWorkspacesBatch(
                 )
               )[1] AS default_folder_id
        FROM folders f
-       JOIN workspaces w ON w.id = f.workspace_id
        WHERE f.workspace_id = ANY($1::text[])
        GROUP BY f.workspace_id`,
       [wsIds, userIdParam]

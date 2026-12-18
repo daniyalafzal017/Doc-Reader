@@ -17,10 +17,15 @@ import { LoginPage } from './features/login/pages/LoginPage'
 import { AdminDashboardPage } from './features/admin/pages/AdminDashboardPage'
 import { WorkspacePage } from './features/workspace/pages/WorkspacePage'
 import { FolderDetailPage } from './features/folders/pages/FolderDetailPage'
+import { ContentDetailPage } from './features/content/pages/ContentDetailPage'
 import { StoragePage } from './features/storage/pages/StoragePage'
 import { TrashPage } from './features/trash/pages/TrashPage'
 import { SettingsPage } from './features/settings/pages/SettingsPage'
+import { ProfilePage } from './features/profile/pages/ProfilePage'
+import { UsersDirectoryPage } from './features/users/pages/UsersDirectoryPage'
+import { UserDetailPage } from './features/users/pages/UserDetailPage'
 import { MeetingsPage } from './features/meetings/pages/MeetingsPage'
+import { MeetingDetailPage } from './features/meetings/pages/MeetingDetailPage'
 import { ManageWorkspacesPage } from './features/manage-workspaces/pages/ManageWorkspacesPage'
 import { ManageWorkspaceDetailPage } from './features/manage-workspaces/pages/ManageWorkspaceDetailPage'
 import { useWorkspace, useWorkspaces } from './features/workspace/hooks/useWorkspace'
@@ -186,10 +191,18 @@ export function App() {
                 path="workspaces/:workspaceId/folders/:folderId"
                 element={<FolderDetailPage />}
               />
+              <Route
+                path="workspaces/:workspaceId/folders/:folderId/files/:fileId"
+                element={<ContentDetailPage />}
+              />
               <Route path="storage" element={<StoragePage />} />
               <Route path="trash" element={<TrashPage />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="users" element={<UsersDirectoryPage />} />
+              <Route path="users/:userId" element={<UserDetailPage />} />
               <Route path="meetings" element={<MeetingsPage />} />
+              <Route path="meetings/:meetingId" element={<MeetingDetailPage />} />
               <Route path="manage-workspaces" element={<ManageWorkspacesPage />} />
               <Route
                 path="manage-workspaces/:workspaceId"

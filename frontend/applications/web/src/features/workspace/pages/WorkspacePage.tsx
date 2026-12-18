@@ -28,11 +28,11 @@ import {
   DialogFooter,
   Switch,
   Spinner,
+  LoadMorePagination,
   type ViewMode,
   type TableColumn,
 } from '@packages/library'
-import { useWorkspace, useWorkspaceFolders } from '../hooks/useWorkspace'
-import { PaginationControls } from '../../../components/common/PaginationControls'
+import { useInfiniteWorkspaceFolders, useWorkspace } from '../hooks/useWorkspace'
 import { formatBytes, type WorkspaceFolder } from '../../../types/models'
 
 export const WorkspacePage: FC = () => {
@@ -48,7 +48,6 @@ export const WorkspacePage: FC = () => {
 
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   const [filterQuery, setFilterQuery] = useState('')
-  const [folderPage, setFolderPage] = useState(1)
   const [showNewFolderModal, setShowNewFolderModal] = useState(false)
   const [folderName, setFolderName] = useState('')
   const [folderDescription, setFolderDescription] = useState('')
@@ -57,11 +56,12 @@ export const WorkspacePage: FC = () => {
 
   const {
     folders,
-    pagination: foldersPagination,
+    totalCount: foldersTotalCount,
+    hasNextPage: hasMoreFolders,
     isLoading: isFoldersLoading,
-    isFetching: isFoldersFetching,
-  } = useWorkspaceFolders(workspaceId, {
-    page: folderPage,
+    isFetchingNextPage: isFetchingMoreFolders,
+    fetchNextPage: fetchMoreFolders,
+  } = useInfiniteWorkspaceFolders(workspaceId, {
     limit: 9,
     search: filterQuery.trim() || undefined,
   })
@@ -307,10 +307,7 @@ export const WorkspacePage: FC = () => {
                 type="text"
                 placeholder="Search folders..."
                 value={filterQuery}
-                onChange={(e) => {
-                  setFilterQuery(e.target.value)
-                  setFolderPage(1)
-                }}
+                onChange={(e) => setFilterQuery(e.target.value)}
                 className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
@@ -399,11 +396,13 @@ export const WorkspacePage: FC = () => {
           </div>
         )}
 
-        <PaginationControls
-          pagination={foldersPagination}
-          onPageChange={setFolderPage}
+        <LoadMorePagination
+          loadedCount={folders.length}
+          totalCount={foldersTotalCount}
+          hasNextPage={hasMoreFolders}
+          isLoadingMore={isFetchingMoreFolders}
+          onLoadMore={() => void fetchMoreFolders()}
           itemLabel="folders"
-          isFetching={isFoldersFetching}
         />
       </div>
 

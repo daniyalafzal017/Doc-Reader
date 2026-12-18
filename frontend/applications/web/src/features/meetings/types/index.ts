@@ -11,6 +11,7 @@ export interface MeetingSession {
     avatar: string
   }
   participantsCount: number
+  createdAt?: string
 }
 
 export interface CreateMeetingPayload {

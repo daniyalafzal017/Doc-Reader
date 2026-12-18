@@ -13,6 +13,10 @@ export const meetingService = {
     )
   },
 
+  getMeetingById: async (meetingId: string): Promise<MeetingSession> => {
+    return apiClient.get<MeetingSession>(API_ENDPOINTS.MEETINGS.DETAIL(meetingId))
+  },
+
   startLiveRoom: async (
     workspaceId: string,
     title = 'Live Workspace Huddle'

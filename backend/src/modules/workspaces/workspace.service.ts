@@ -2,6 +2,7 @@ import { cache } from '../../config/redis.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
 import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
 import { buildPaginatedResponse } from '../../utils/pagination.js'
+import { NotificationService } from '../notifications/notification.service.js'
 import { UserModel } from '../users/user.model.js'
 import { WorkspaceModel } from './workspace.model.js'
 import type {
@@ -116,7 +117,9 @@ export const WorkspaceService = {
 
   async addMember(
     workspaceId: string,
-    input: AddWorkspaceMemberInput
+    input: AddWorkspaceMemberInput,
+    actingUserId?: string,
+    actingUserName?: string
   ): Promise<PaginatedResponse<WorkspaceMemberDto>> {
     const ws = await WorkspaceModel.findById(workspaceId)
     if (!ws) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
@@ -134,29 +137,76 @@ export const WorkspaceService = {
       throw new HttpError(400, 'Could not resolve user to add')
     }
 
-    await WorkspaceModel.upsertMember(
-      workspaceId,
-      targetUserId,
-      input.workspaceRole || 'member'
-    )
+    const assignedRole = input.workspaceRole || 'member'
+    await WorkspaceModel.upsertMember(workspaceId, targetUserId, assignedRole)
     await cache.delByPrefix('workspaces:')
+
+    await NotificationService.notifyUsers({
+      recipientUserIds: [targetUserId],
+      actorUserId: actingUserId || null,
+      actorName: actingUserName || 'Workspace Admin',
+      workspaceId,
+      entityType: 'workspace',
+      entityId: workspaceId,
+      eventType: 'workspace.member_added',
+      title: `Added to "${ws.name}"`,
+      message: `${actingUserName || 'A workspace admin'} added you to "${ws.name}" as ${assignedRole}.`,
+      metadata: { workspaceRole: assignedRole },
+    }).catch(() => {})
+
     return this.listMembers(workspaceId, DEFAULT_PAGINATION)
   },
 
   async updateMemberRole(
     workspaceId: string,
     userId: string,
-    workspaceRole: string
+    workspaceRole: string,
+    actingUserId?: string,
+    actingUserName?: string
   ): Promise<PaginatedResponse<WorkspaceMemberDto>> {
     await WorkspaceModel.upsertMember(workspaceId, userId, workspaceRole)
     await cache.delByPrefix('workspaces:')
+
+    await NotificationService.notifyUsers({
+      recipientUserIds: [userId],
+      actorUserId: actingUserId || null,
+      actorName: actingUserName || 'Workspace Admin',
+      workspaceId,
+      entityType: 'workspace',
+      entityId: workspaceId,
+      eventType: 'workspace.member_role_updated',
+      title: 'Workspace role updated',
+      message: `${actingUserName || 'A workspace admin'} updated your workspace role to ${workspaceRole}.`,
+      metadata: { workspaceRole },
+    }).catch(() => {})
+
     return this.listMembers(workspaceId, DEFAULT_PAGINATION)
   },
 
-  async removeMember(workspaceId: string, userId: string): Promise<{ success: boolean }> {
+  async removeMember(
+    workspaceId: string,
+    userId: string,
+    actingUserId?: string,
+    actingUserName?: string
+  ): Promise<{ success: boolean }> {
+    const ws = await WorkspaceModel.findById(workspaceId)
     const removed = await WorkspaceModel.removeMember(workspaceId, userId)
     if (!removed) throw new HttpError(404, 'Workspace member not found')
     await cache.delByPrefix('workspaces:')
+    await cache.delByPrefix('folders:')
+
+    await NotificationService.notifyUsers({
+      recipientUserIds: [userId],
+      actorUserId: actingUserId || null,
+      actorName: actingUserName || 'Workspace Admin',
+      workspaceId,
+      entityType: 'workspace',
+      entityId: workspaceId,
+      eventType: 'workspace.member_removed',
+      title: `Removed from "${ws?.name || 'workspace'}"`,
+      message: `${actingUserName || 'A workspace admin'} removed your access to "${ws?.name || 'this workspace'}".`,
+    }).catch(() => {})
+
     return { success: true }
   },
 

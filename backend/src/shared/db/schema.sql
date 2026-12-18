@@ -121,3 +121,30 @@ CREATE INDEX IF NOT EXISTS idx_documents_folder_deleted ON documents(folder_id, 
 CREATE INDEX IF NOT EXISTS idx_documents_workspace_deleted ON documents(workspace_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_documents_extension ON documents(extension);
 CREATE INDEX IF NOT EXISTS idx_ai_usage_created ON ai_usage_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  recipient_user_id TEXT NOT NULL,
+  actor_user_id TEXT,
+  actor_name TEXT,
+  workspace_id TEXT,
+  folder_id TEXT,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT,
+  event_type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient_created
+  ON notifications(recipient_user_id, is_read, created_at DESC);
+
+ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
+ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS location TEXT NOT NULL DEFAULT '';
+ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS cover_image TEXT;
+ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS avatar_storage_key TEXT;
+ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS cover_storage_key TEXT;

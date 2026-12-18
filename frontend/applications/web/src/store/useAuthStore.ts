@@ -9,8 +9,12 @@ export interface UserProfile {
   email: string
   role: 'user' | 'admin' | 'superadmin' | string
   avatar?: string
+  coverImage?: string
   designation?: string
   department?: string
+  bio?: string
+  phone?: string
+  location?: string
   tenantId?: string
   permissions?: string[]
 }
@@ -21,6 +25,7 @@ interface AuthState {
   activePortal: AuthPortal
   isAuthenticated: boolean
   setAuth: (token: string | null, user: UserProfile, portal?: AuthPortal) => void
+  updateUser: (updates: Partial<UserProfile>) => void
   setActivePortal: (portal: AuthPortal) => void
   logout: () => void
 }
@@ -64,6 +69,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       JSON.stringify({ token, user, activePortal: portal })
     )
     set({ token, user, activePortal: portal, isAuthenticated: true })
+  },
+
+  updateUser: (updates) => {
+    const { token, user, activePortal } = get()
+    if (!user) return
+    const nextUser = { ...user, ...updates }
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ token, user: nextUser, activePortal })
+    )
+    set({ user: nextUser })
   },
 
   setActivePortal: (portal) => {

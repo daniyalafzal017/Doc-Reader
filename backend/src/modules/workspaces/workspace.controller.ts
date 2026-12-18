@@ -58,7 +58,9 @@ export const WorkspaceController = {
     const workspaceId = String(req.params.workspaceId)
     const members = await WorkspaceService.addMember(
       workspaceId,
-      req.body as AddWorkspaceMemberInput
+      req.body as AddWorkspaceMemberInput,
+      req.user?.id,
+      req.user?.name
     )
     res.status(201).json(members)
   }),
@@ -70,7 +72,9 @@ export const WorkspaceController = {
     const members = await WorkspaceService.updateMemberRole(
       workspaceId,
       userId,
-      workspaceRole
+      workspaceRole,
+      req.user?.id,
+      req.user?.name
     )
     res.json(members)
   }),
@@ -78,7 +82,12 @@ export const WorkspaceController = {
   removeMember: asyncHandler(async (req: Request, res: Response) => {
     const workspaceId = String(req.params.workspaceId)
     const userId = String(req.params.userId)
-    const result = await WorkspaceService.removeMember(workspaceId, userId)
+    const result = await WorkspaceService.removeMember(
+      workspaceId,
+      userId,
+      req.user?.id,
+      req.user?.name
+    )
     res.json(result)
   }),
 

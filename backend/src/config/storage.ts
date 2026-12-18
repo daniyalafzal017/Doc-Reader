@@ -69,6 +69,24 @@ export async function getPresignedDownloadUrl(
   )
 }
 
+export async function getObjectBuffer(
+  key: string,
+  bucket = env.storageBucket
+): Promise<{ buffer: Buffer; contentType: string }> {
+  const client = requireS3()
+  const res = await client.send(
+    new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+    })
+  )
+  const bytes = res.Body ? await res.Body.transformToByteArray() : new Uint8Array()
+  return {
+    buffer: Buffer.from(bytes),
+    contentType: res.ContentType || 'application/octet-stream',
+  }
+}
+
 export async function deleteObject(
   key: string,
   bucket = env.storageBucket

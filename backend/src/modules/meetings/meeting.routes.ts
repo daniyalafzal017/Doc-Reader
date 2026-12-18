@@ -6,6 +6,7 @@ import { createMeetingBodySchema } from './meeting.validation.js'
 export const meetingsRouter = Router()
 
 meetingsRouter.get('/', MeetingController.list)
+meetingsRouter.get('/:meetingId', MeetingController.getById)
 meetingsRouter.post(
   '/',
   validate({ body: createMeetingBodySchema }),

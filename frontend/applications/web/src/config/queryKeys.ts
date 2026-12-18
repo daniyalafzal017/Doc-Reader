@@ -14,6 +14,8 @@ export const queryKeys = {
     list: (params?: PaginationQueryParams) =>
       ['users', 'list', normalizeParams(params)] as const,
     me: () => ['users', 'me'] as const,
+    detail: (userId?: string) => ['users', 'detail', userId || ''] as const,
+    shared: (userId?: string) => ['users', 'shared', userId || ''] as const,
   },
   workspaces: {
     all: () => ['workspaces'] as const,
@@ -42,6 +44,7 @@ export const queryKeys = {
   },
   documents: {
     all: () => ['documents'] as const,
+    detail: (documentId?: string) => ['documents', 'detail', documentId || ''] as const,
     search: (filters?: Record<string, unknown>) =>
       ['documents', 'search', filters || {}] as const,
   },
@@ -64,10 +67,17 @@ export const queryKeys = {
     listAll: (workspaceId?: string) => ['meetings', workspaceId || ''] as const,
     list: (workspaceId?: string, params?: PaginationQueryParams) =>
       ['meetings', workspaceId || '', normalizeParams(params)] as const,
+    detail: (meetingId?: string) => ['meetings', 'detail', meetingId || ''] as const,
   },
   admin: {
     overview: () => ['admin', 'overview'] as const,
     aiModels: () => ['admin', 'ai-models'] as const,
     healthServices: () => ['admin', 'health-services'] as const,
+  },
+  notifications: {
+    all: () => ['notifications'] as const,
+    list: (params?: PaginationQueryParams) =>
+      ['notifications', 'list', normalizeParams(params)] as const,
+    unreadCount: () => ['notifications', 'unread-count'] as const,
   },
 }

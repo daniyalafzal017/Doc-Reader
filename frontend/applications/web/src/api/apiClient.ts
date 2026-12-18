@@ -113,6 +113,30 @@ class ApiClient {
     })
     return this.handleResponse<T>(response)
   }
+
+  async getText(endpoint: string): Promise<string> {
+    const token = this.getToken()
+    const response = await fetch(this.buildUrl(endpoint), {
+      method: 'GET',
+      credentials: 'include',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    })
+    const text = await response.text()
+    if (!response.ok) {
+      throw new Error(`Failed to load file content (HTTP ${response.status})`)
+    }
+    return text
+  }
+
+  getStreamUrl(endpoint: string): string {
+    const url = this.buildUrl(endpoint)
+    const token = this.getToken()
+    if (!token) return url
+    const sep = url.includes('?') ? '&' : '?'
+    return `${url}${sep}token=${encodeURIComponent(token)}`
+  }
 }
 
 export const apiClient = new ApiClient()

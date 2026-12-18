@@ -1,4 +1,7 @@
-import type { FolderMemberRole } from '../../shared/constants/roles.js'
+import type {
+  FolderMemberRole,
+  FolderPermissionSet,
+} from '../../shared/constants/roles.js'
 
 export interface FolderRow {
   id: string
@@ -65,6 +68,7 @@ export interface FolderDto {
     avatar: string
   }
   currentUserRole?: FolderMemberRole | string | null
+  permissions: FolderPermissionSet
 }
 
 export interface CreateFolderInput {

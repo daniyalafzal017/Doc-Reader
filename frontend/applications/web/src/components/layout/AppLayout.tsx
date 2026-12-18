@@ -1,5 +1,6 @@
 import type { FC, ReactNode } from 'react'
 import { Outlet } from 'react-router-dom'
+import { AlertCircle, X } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { Navbar } from './Navbar'
 import { useUIStore } from '../../store/useUIStore'
@@ -15,7 +16,8 @@ export const AppLayout: FC<AppLayoutProps> = ({
   onOpenUpload,
   onOpenCreateSpace,
 }) => {
-  const { isSidebarCollapsed, toggleSidebar, setSidebarCollapsed } = useUIStore()
+  const { isSidebarCollapsed, toggleSidebar, setSidebarCollapsed, notice, clearNotice } =
+    useUIStore()
 
   return (
     <div className="h-screen max-h-screen bg-background text-foreground flex w-full transition-colors duration-300 relative overflow-hidden">
@@ -60,6 +62,29 @@ export const AppLayout: FC<AppLayoutProps> = ({
 
         {/* Dynamic Content View Container - Full Width, Fluid, the ONLY scrollable area with Tailwind Scrollbar */}
         <main className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 lg:p-8 custom-scrollbar scrollbar-thin scrollbar-thumb-border hover:scrollbar-thumb-primary/50 scrollbar-track-transparent">
+          {notice && (
+            <div
+              role="alert"
+              className={`mb-5 p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs sm:text-sm font-medium animate-in fade-in-0 ${
+                notice.type === 'error' || notice.type === 'warning'
+                  ? 'bg-destructive/10 text-destructive border-destructive/30'
+                  : 'bg-primary/10 text-primary border-primary/30'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span className="truncate">{notice.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearNotice}
+                className="p-1 rounded-md hover:bg-background/40 transition-colors shrink-0"
+                aria-label="Dismiss notice"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
           {children || <Outlet />}
         </main>
       </div>

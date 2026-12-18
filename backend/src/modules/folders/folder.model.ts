@@ -1,4 +1,5 @@
 import { query } from '../../config/database.js'
+import { getFolderPermissions } from '../../shared/constants/roles.js'
 import type { PaginationParams } from '../../shared/types/common.types.js'
 import { formatBytes } from '../../utils/formatBytes.js'
 import type {
@@ -104,6 +105,11 @@ async function hydrateFoldersBatch(
 
   return rows.map((f) => {
     const mStats = memberStatsByFolder.get(f.id)
+    const isCreator = Boolean(currentUserId && f.creator_id === currentUserId)
+    const effectiveRole = isCreator
+      ? 'creator'
+      : mStats?.currentUserRole || null
+
     return {
       id: f.id,
       workspaceId: f.workspace_id,
@@ -120,8 +126,8 @@ async function hydrateFoldersBatch(
         email: f.creator_email || '',
         avatar: f.creator_avatar || '',
       },
-      currentUserRole:
-        mStats?.currentUserRole || (f.creator_id === currentUserId ? 'creator' : null),
+      currentUserRole: effectiveRole,
+      permissions: getFolderPermissions(effectiveRole),
     }
   })
 }
@@ -139,7 +145,7 @@ export const FolderModel = {
       values.push(currentUserId)
       const u = `$${values.length}`
       conditions.push(
-        `(NOT f.is_private OR w.owner_id = ${u} OR EXISTS (SELECT 1 FROM folder_members fm WHERE fm.folder_id = f.id AND fm.user_id = ${u}))`
+        `(f.creator_id = ${u} OR EXISTS (SELECT 1 FROM folder_members fm WHERE fm.folder_id = f.id AND fm.user_id = ${u}))`
       )
     }
 
@@ -306,6 +312,27 @@ export const FolderModel = {
       [folderId, userId]
     )
     return res.rows[0]?.role || null
+  },
+
+  async resolveUserRole(folderId: string, userId: string): Promise<string | null> {
+    const folder = await this.findRawById(folderId)
+    if (!folder) return null
+    if (folder.creator_id === userId) return 'creator'
+    return this.getMemberRole(folderId, userId)
+  },
+
+  async findMemberUserIds(folderId: string): Promise<string[]> {
+    const res = await query<{ user_id: string }>(
+      `SELECT fm.user_id
+       FROM folder_members fm
+       WHERE fm.folder_id = $1
+       UNION
+       SELECT f.creator_id AS user_id
+       FROM folders f
+       WHERE f.id = $1 AND f.creator_id IS NOT NULL`,
+      [folderId]
+    )
+    return res.rows.map((r) => r.user_id).filter(Boolean)
   },
 
   async create(input: {

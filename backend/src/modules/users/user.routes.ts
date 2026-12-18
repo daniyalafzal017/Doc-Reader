@@ -1,6 +1,8 @@
 import { Router } from 'express'
-import { UserController } from './user.controller.js'
+import { requireAuth } from '../../middlewares/auth.middleware.js'
+import { uploadSingleFile } from '../../middlewares/upload.middleware.js'
 import { validate } from '../../middlewares/validate.middleware.js'
+import { UserController } from './user.controller.js'
 import {
   listUsersQuerySchema,
   updateProfileBodySchema,
@@ -9,6 +11,20 @@ import {
 export const usersRouter = Router()
 
 usersRouter.get('/', validate({ query: listUsersQuerySchema }), UserController.list)
-usersRouter.get('/me', UserController.getMe)
-usersRouter.patch('/me', validate({ body: updateProfileBodySchema }), UserController.updateMe)
+
+usersRouter.get('/me', requireAuth, UserController.getMe)
+usersRouter.patch(
+  '/me',
+  requireAuth,
+  validate({ body: updateProfileBodySchema }),
+  UserController.updateMe
+)
+usersRouter.post('/me/avatar', requireAuth, uploadSingleFile, UserController.uploadAvatar)
+usersRouter.delete('/me/avatar', requireAuth, UserController.removeAvatar)
+usersRouter.post('/me/cover', requireAuth, uploadSingleFile, UserController.uploadCover)
+usersRouter.delete('/me/cover', requireAuth, UserController.removeCover)
+
+usersRouter.get('/:userId/avatar', UserController.getAvatar)
+usersRouter.get('/:userId/cover', UserController.getCover)
+usersRouter.get('/:userId/shared', requireAuth, UserController.getShared)
 usersRouter.get('/:userId', UserController.getById)

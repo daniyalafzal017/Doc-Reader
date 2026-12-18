@@ -14,4 +14,5 @@ filesRouter.get('/search', validate({ query: searchFilesQuerySchema }), FileCont
 filesRouter.get('/:fileId', FileController.getById)
 filesRouter.patch('/:fileId', validate({ body: updateFileBodySchema }), FileController.update)
 filesRouter.get('/:fileId/download-url', FileController.getDownloadUrl)
+filesRouter.get('/:fileId/content', FileController.getContent)
 filesRouter.delete('/:fileId', FileController.remove)

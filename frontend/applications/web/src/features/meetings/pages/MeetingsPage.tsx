@@ -1,4 +1,5 @@
 import { useState, type FC } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Video,
   Calendar,
@@ -19,6 +20,7 @@ import { PaginationControls } from '../../../components/common/PaginationControl
 import type { MeetingSession } from '../types'
 
 export const MeetingsPage: FC = () => {
+  const navigate = useNavigate()
   const [page, setPage] = useState(1)
   const { workspaces } = useWorkspaces({ page: 1, limit: 10 })
   const workspace = workspaces[0]
@@ -202,7 +204,8 @@ export const MeetingsPage: FC = () => {
             {meetings.map((m) => (
               <div
                 key={m.id}
-                className="p-4 rounded-xl border border-border bg-card flex items-center justify-between gap-3"
+                onClick={() => navigate(`/meetings/${m.id}`)}
+                className="p-4 rounded-xl border border-border bg-card hover:border-primary/40 hover:bg-muted/30 transition-all cursor-pointer flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -219,19 +222,34 @@ export const MeetingsPage: FC = () => {
                       {m.isLive ? 'Live' : 'Ended'}
                     </span>
                   </div>
-                  <div className="text-xs text-muted-foreground mt-1 font-mono">
+                  <div className="text-xs text-muted-foreground mt-1 font-mono truncate">
                     {m.roomUri}
                   </div>
                 </div>
-                {m.isLive && (
+                <div className="flex items-center gap-2 shrink-0">
+                  {m.isLive && (
+                    <ThemeButton
+                      variant="outline"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setActiveMeeting(m)
+                      }}
+                    >
+                      Join
+                    </ThemeButton>
+                  )}
                   <ThemeButton
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
-                    onClick={() => setActiveMeeting(m)}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      navigate(`/meetings/${m.id}`)
+                    }}
                   >
-                    Join
+                    Details
                   </ThemeButton>
-                )}
+                </div>
               </div>
             ))}
           </div>

@@ -50,3 +50,35 @@ export const useMeetings = (
     endMeeting: endMeetingMutation.mutateAsync,
   }
 }
+
+export const useMeetingDetail = (meetingId?: string) => {
+  const queryClient = useQueryClient()
+  const { isAuthenticated } = useAuthStore()
+
+  const detailQuery = useQuery({
+    queryKey: queryKeys.meetings.detail(meetingId),
+    queryFn: () => meetingService.getMeetingById(meetingId!),
+    enabled: isAuthenticated && Boolean(meetingId),
+    retry: false,
+  })
+
+  const endMutation = useMutation({
+    mutationFn: () => {
+      if (!meetingId) throw new Error('No meeting selected')
+      return meetingService.endLiveRoom(meetingId)
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.meetings.detail(meetingId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.meetings.all() })
+    },
+  })
+
+  return {
+    meeting: detailQuery.data || null,
+    isLoading: detailQuery.isLoading,
+    isError: detailQuery.isError,
+    error: detailQuery.error,
+    endMeeting: endMutation.mutateAsync,
+    isEnding: endMutation.isPending,
+  }
+}

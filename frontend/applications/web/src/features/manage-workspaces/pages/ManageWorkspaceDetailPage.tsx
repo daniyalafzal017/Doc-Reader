@@ -419,7 +419,8 @@ export const ManageWorkspaceDetailPage: FC = () => {
               {members.map((member) => (
                 <div
                   key={member.userId}
-                  className="p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
+                  onClick={() => navigate(`/users/${member.userId}`)}
+                  className="p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <ThemeAvatar src={member.avatar} name={member.name} size="md" />

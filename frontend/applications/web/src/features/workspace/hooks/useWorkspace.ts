@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -67,6 +68,46 @@ export const useWorkspaceFolders = (
   }
 }
 
+export const useInfiniteWorkspaceFolders = (
+  workspaceId?: string,
+  options: { limit?: number; search?: string } = {},
+  enabled = true
+) => {
+  const { isAuthenticated } = useAuthStore()
+  const limit = options.limit ?? 9
+  const search = options.search?.trim() || undefined
+
+  const infiniteQuery = useInfiniteQuery({
+    queryKey: ['folders', 'ws-infinite', workspaceId || '', { limit, search: search || '' }],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      workspaceService.getFolders(workspaceId!, {
+        page: pageParam,
+        limit,
+        search,
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination.hasNextPage ? lastPage.pagination.page + 1 : undefined,
+    enabled: isAuthenticated && Boolean(workspaceId) && enabled,
+  })
+
+  const pages = infiniteQuery.data?.pages || []
+  const folders = pages.flatMap((p) => p.data)
+  const lastPagination = pages[pages.length - 1]?.pagination
+
+  return {
+    folders,
+    totalCount: lastPagination?.total ?? folders.length,
+    hasNextPage: Boolean(infiniteQuery.hasNextPage),
+    isLoading: infiniteQuery.isLoading,
+    isFetchingNextPage: infiniteQuery.isFetchingNextPage,
+    fetchNextPage: infiniteQuery.fetchNextPage,
+    isError: infiniteQuery.isError,
+    error: infiniteQuery.error,
+    refetch: infiniteQuery.refetch,
+  }
+}
+
 export const useWorkspaceMembers = (
   workspaceId?: string,
   params: PaginationQueryParams = { page: 1, limit: 20 },
@@ -111,6 +152,9 @@ export const useWorkspace = (workspaceId?: string) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
       queryClient.invalidateQueries({
         queryKey: queryKeys.folders.byWorkspaceAll(workspaceId),
+      })
+      queryClient.invalidateQueries({
+        queryKey: ['folders', 'ws-infinite', workspaceId || ''],
       })
     },
   })
