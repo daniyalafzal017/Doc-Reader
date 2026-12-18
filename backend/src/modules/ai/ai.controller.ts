@@ -1,5 +1,11 @@
 import type { Request, Response } from 'express'
+import { getObjectBuffer } from '../../config/storage.js'
+import { HttpError } from '../../middlewares/error.middleware.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
+import {
+  getRequestOriginBaseUrl,
+  sendCachedImageResponse,
+} from '../../utils/imageUpload.js'
 import { parsePagination } from '../../utils/pagination.js'
 import { AiAnalysisService } from './ai.analysis.service.js'
 import { AiChatService } from './ai.chat.service.js'
@@ -65,9 +71,46 @@ export const AiController = {
   ragQuery: asyncHandler(async (req: Request, res: Response) => {
     const result = await RagService.query(
       req.body as RagQueryInput,
-      req.user?.id || 'usr-1'
+      req.user?.id || 'usr-1',
+      getRequestOriginBaseUrl(req)
     )
     res.json(result)
+  }),
+
+  getGeneratedImage: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId || '')
+    const folderId = String(req.params.folderId || '')
+    const fileName = String(req.params.fileName || '')
+    const safePattern = /^[a-zA-Z0-9._-]+$/
+    if (
+      !safePattern.test(workspaceId) ||
+      !safePattern.test(folderId) ||
+      !safePattern.test(fileName)
+    ) {
+      throw new HttpError(400, 'Invalid generated image path.')
+    }
+    const key = `ai-generated/${workspaceId}/${folderId}/${fileName}`
+    const { buffer, contentType } = await getObjectBuffer(key)
+    sendCachedImageResponse(res, buffer, contentType)
+  }),
+
+  getVideoFrame: asyncHandler(async (req: Request, res: Response) => {
+    const workspaceId = String(req.params.workspaceId || '')
+    const folderId = String(req.params.folderId || '')
+    const documentId = String(req.params.documentId || '')
+    const fileName = String(req.params.fileName || '')
+    const safePattern = /^[a-zA-Z0-9._-]+$/
+    if (
+      !safePattern.test(workspaceId) ||
+      !safePattern.test(folderId) ||
+      !safePattern.test(documentId) ||
+      !safePattern.test(fileName)
+    ) {
+      throw new HttpError(400, 'Invalid video frame path.')
+    }
+    const key = `ai-frames/${workspaceId}/${folderId}/${documentId}/${fileName}`
+    const { buffer, contentType } = await getObjectBuffer(key)
+    sendCachedImageResponse(res, buffer, contentType)
   }),
 
   listChatSessions: asyncHandler(async (req: Request, res: Response) => {

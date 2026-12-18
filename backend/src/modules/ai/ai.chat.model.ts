@@ -1,5 +1,10 @@
 import { query } from '../../config/database.js'
-import type { AiChatMessageDto, AiChatSessionDto } from './ai.types.js'
+import type {
+  AiChatImageItem,
+  AiChatMessageDto,
+  AiChatSessionDto,
+  RagCitation,
+} from './ai.types.js'
 
 interface ChatSessionRow {
   id: string
@@ -20,6 +25,8 @@ interface ChatMessageRow {
   content: string
   attached_files: unknown
   attached_users: unknown
+  generated_images?: unknown
+  citations?: unknown
   provider: string | null
   model: string | null
   latency_ms: number
@@ -51,6 +58,12 @@ function toMessageDto(row: ChatMessageRow): AiChatMessageDto {
       : [],
     attachedUsers: Array.isArray(row.attached_users)
       ? (row.attached_users as Array<{ id: string; name: string }>)
+      : [],
+    images: Array.isArray(row.generated_images)
+      ? (row.generated_images as AiChatImageItem[])
+      : [],
+    citations: Array.isArray(row.citations)
+      ? (row.citations as RagCitation[])
       : [],
     provider: row.provider,
     model: row.model,
@@ -164,15 +177,17 @@ export const AiChatModel = {
     content: string
     attachedFiles?: Array<{ id: string; name: string }>
     attachedUsers?: Array<{ id: string; name: string }>
+    images?: AiChatImageItem[]
+    citations?: RagCitation[]
     provider?: string | null
     model?: string | null
     latencyMs?: number
   }): Promise<AiChatMessageDto> {
     const res = await query<ChatMessageRow>(
       `INSERT INTO ai_chat_messages (
-         id, session_id, role, content, attached_files, attached_users, provider, model, latency_ms
+         id, session_id, role, content, attached_files, attached_users, generated_images, citations, provider, model, latency_ms
        )
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10, $11)
        RETURNING *`,
       [
         input.id,
@@ -181,6 +196,8 @@ export const AiChatModel = {
         input.content,
         JSON.stringify(input.attachedFiles || []),
         JSON.stringify(input.attachedUsers || []),
+        JSON.stringify(input.images || []),
+        JSON.stringify(input.citations || []),
         input.provider ?? null,
         input.model ?? null,
         Math.max(0, Math.round(input.latencyMs || 0)),

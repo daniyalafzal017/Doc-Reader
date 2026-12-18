@@ -2,6 +2,10 @@ import * as React from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Check, Copy } from 'lucide-react'
+import {
+  CitationHoverPopover,
+  type MarkdownCitation,
+} from './CitationHoverPopover'
 import { cn } from '../utils/cn'
 
 export interface MarkdownViewerProps {
@@ -9,6 +13,10 @@ export interface MarkdownViewerProps {
   content: string
   /** Tighter vertical spacing for chat message bubbles */
   compact?: boolean
+  /** Optional RAG citations to resolve inline tokens like 【4†L1-L9】 or [1] */
+  citations?: MarkdownCitation[]
+  /** Callback when a citation pill or popover "Open" CTA is clicked */
+  onOpenCitation?: (citation: MarkdownCitation) => void
   className?: string
 }
 
@@ -61,7 +69,54 @@ const MarkdownCodeBlock: React.FC<MarkdownCodeBlockProps> = ({ language, code })
   )
 }
 
-function createMarkdownComponents(compact: boolean): Components {
+function resolveCitationIndex(
+  rawNum: number,
+  citations: MarkdownCitation[]
+): number {
+  if (rawNum >= 1 && rawNum <= citations.length) return rawNum - 1
+  const byChunk = citations.findIndex((c) => c.chunkIndex === rawNum)
+  if (byChunk >= 0) return byChunk
+  return 0
+}
+
+function preprocessCitationTokens(
+  content: string,
+  citations?: MarkdownCitation[]
+): string {
+  if (!content) return ''
+  const segments = content.split(/(```[\s\S]*?```)/g)
+
+  return segments
+    .map((segment, idx) => {
+      if (idx % 2 === 1) return segment
+
+      let next = segment.replace(
+        /【(\d+)(?:†([^】]*))?】/g,
+        (_full, rawIndex: string, rawMeta?: string) => {
+          if (!citations || citations.length === 0) return ''
+          const resolvedIdx = resolveCitationIndex(Number(rawIndex), citations)
+          const meta = (rawMeta || '').trim()
+          return `[__cite__](#__cite__${resolvedIdx}__${encodeURIComponent(meta)})`
+        }
+      )
+
+      if (citations && citations.length > 0) {
+        next = next.replace(/\[(\d+)\](?!\()/g, (_full, rawIndex: string) => {
+          const resolvedIdx = resolveCitationIndex(Number(rawIndex), citations)
+          return `[__cite__](#__cite__${resolvedIdx}__)`
+        })
+      }
+
+      return next
+    })
+    .join('')
+}
+
+function createMarkdownComponents(
+  compact: boolean,
+  citations?: MarkdownCitation[],
+  onOpenCitation?: (citation: MarkdownCitation) => void
+): Components {
   return {
     h1: ({ children }) => (
       <h1
@@ -135,16 +190,44 @@ function createMarkdownComponents(compact: boolean): Components {
       </blockquote>
     ),
     hr: () => <hr className="my-3 border-border/70" />,
-    a: ({ href, children }) => (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-primary font-medium underline underline-offset-2 hover:opacity-80 break-words"
-      >
-        {children}
-      </a>
-    ),
+    a: ({ href, children }) => {
+      if (href && href.startsWith('#__cite__')) {
+        const rest = href.slice('#__cite__'.length)
+        const sepIdx = rest.indexOf('__')
+        const idxStr = sepIdx >= 0 ? rest.slice(0, sepIdx) : rest
+        const rawMeta = sepIdx >= 0 ? rest.slice(sepIdx + 2) : ''
+        const citeIndex = Number(idxStr)
+        const citation =
+          citations && !Number.isNaN(citeIndex) ? citations[citeIndex] : undefined
+        if (citation) {
+          let lineRef = ''
+          try {
+            lineRef = rawMeta ? decodeURIComponent(rawMeta) : ''
+          } catch {
+            lineRef = rawMeta
+          }
+          return (
+            <CitationHoverPopover
+              citation={citation}
+              lineRef={lineRef || undefined}
+              onOpen={onOpenCitation}
+            />
+          )
+        }
+        return null
+      }
+
+      return (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-primary font-medium underline underline-offset-2 hover:opacity-80 break-words"
+        >
+          {children}
+        </a>
+      )
+    },
     strong: ({ children }) => (
       <strong className="font-semibold text-foreground">{children}</strong>
     ),
@@ -207,9 +290,19 @@ function createMarkdownComponents(compact: boolean): Components {
 export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   content,
   compact = false,
+  citations,
+  onOpenCitation,
   className,
 }) => {
-  const components = React.useMemo(() => createMarkdownComponents(compact), [compact])
+  const components = React.useMemo(
+    () => createMarkdownComponents(compact, citations, onOpenCitation),
+    [compact, citations, onOpenCitation]
+  )
+
+  const processedContent = React.useMemo(
+    () => preprocessCitationTokens(content || '', citations),
+    [content, citations]
+  )
 
   return (
     <div
@@ -219,7 +312,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
       )}
     >
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-        {content || ''}
+        {processedContent}
       </ReactMarkdown>
     </div>
   )

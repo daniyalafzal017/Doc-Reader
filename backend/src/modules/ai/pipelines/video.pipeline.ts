@@ -10,6 +10,7 @@ import {
   visionCompletion,
   type AiProviderId,
 } from '../../../config/ai.js'
+import { uploadObject } from '../../../config/storage.js'
 import type {
   FrameInsight,
   PipelineExtractionResult,
@@ -59,12 +60,64 @@ interface VideoSummaryJson {
   tags?: string[]
 }
 
+export async function extractVideoFrameAtTimestamp(params: {
+  buffer: Buffer
+  fileName: string
+  timestampSec: number
+}): Promise<Buffer | null> {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'intellidocs-frame-'))
+  const ext = path.extname(params.fileName) || '.mp4'
+  const inputPath = path.join(tmpDir, `input${ext}`)
+  const outputPath = path.join(tmpDir, 'frame.jpg')
+
+  try {
+    const ffmpegBin = resolveFfmpegPath()
+    await fs.writeFile(inputPath, params.buffer)
+
+    const trySeekSeconds = Array.from(
+      new Set([Math.max(0, Math.round(params.timestampSec || 0)), 0])
+    )
+    for (const sec of trySeekSeconds) {
+      try {
+        await execFileAsync(ffmpegBin, [
+          '-y',
+          '-ss',
+          String(sec),
+          '-i',
+          inputPath,
+          '-frames:v',
+          '1',
+          '-vf',
+          "scale='min(768,iw)':-2",
+          '-q:v',
+          '3',
+          outputPath,
+        ])
+        const outBuf = await fs.readFile(outputPath).catch(() => null)
+        if (outBuf && outBuf.byteLength > 200) {
+          return outBuf
+        }
+      } catch {
+        // Retry fallback at 0s if target seek failed
+      }
+    }
+    return null
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 export async function runVideoOrAudioPipeline(params: {
   buffer: Buffer
   fileName: string
   mimeType: string
   isAudioOnly: boolean
   preferredProvider?: AiProviderId
+  storageContext?: {
+    workspaceId: string
+    folderId: string
+    documentId: string
+  }
   onProgress?: ProgressReporter
 }): Promise<PipelineExtractionResult> {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'intellidocs-media-'))
@@ -168,6 +221,10 @@ export async function runVideoOrAudioPipeline(params: {
           .sort()
 
         if (files.length > 0) {
+          const safeWs = params.storageContext?.workspaceId.replace(/[^a-zA-Z0-9._-]/g, '_')
+          const safeFolder = params.storageContext?.folderId.replace(/[^a-zA-Z0-9._-]/g, '_')
+          const safeDoc = params.storageContext?.documentId.replace(/[^a-zA-Z0-9._-]/g, '_')
+
           const images = await Promise.all(
             files.map(async (f, idx) => {
               const buf = await fs.readFile(path.join(tmpDir, f))
@@ -175,57 +232,95 @@ export async function runVideoOrAudioPipeline(params: {
                 files.length === 1
                   ? 0
                   : Math.round((idx / files.length) * safeDuration)
+
+              let frameStorageKey: string | undefined
+              if (safeWs && safeFolder && safeDoc && buf.byteLength > 100) {
+                const candidateKey = `ai-frames/${safeWs}/${safeFolder}/${safeDoc}/frame-${idx + 1}.jpg`
+                const uploaded = await uploadObject({
+                  key: candidateKey,
+                  body: buf,
+                  contentType: 'image/jpeg',
+                }).catch(() => null)
+                if (uploaded) {
+                  frameStorageKey = uploaded.key
+                }
+              }
+
               return {
                 mimeType: 'image/jpeg',
                 base64: buf.toString('base64'),
                 label: `Frame ${idx + 1} (approx ${approxSec}s)`,
                 approxSec,
+                frameStorageKey,
               }
             })
           )
 
-          const vRes = await visionCompletion({
-            images: images.map(({ mimeType, base64, label }) => ({
-              mimeType,
-              base64,
-              label,
-            })),
-            preferredProvider: params.preferredProvider,
-            systemPrompt:
-              'You analyze sequential video keyframes. Return ONLY valid JSON.',
-            prompt: [
-              `Analyze these ${images.length} sequential frames from video "${params.fileName}".`,
-              'Describe what happens visually in each frame and any on-screen text.',
-              'Return strictly JSON:',
-              '{',
-              '  "frames": [{"frameNumber": 1, "description": "...", "detectedText": "..."}],',
-              '  "visualSummary": "Overall description of the visual progression"',
-              '}',
-            ].join('\n'),
-          })
+          try {
+            const vRes = await visionCompletion({
+              images: images.map(({ mimeType, base64, label }) => ({
+                mimeType,
+                base64,
+                label,
+              })),
+              preferredProvider: params.preferredProvider,
+              systemPrompt:
+                'You analyze sequential video keyframes. Return ONLY valid JSON.',
+              prompt: [
+                `Analyze these ${images.length} sequential frames from video "${params.fileName}".`,
+                'Describe what happens visually in each frame and any on-screen text.',
+                'Return strictly JSON:',
+                '{',
+                '  "frames": [{"frameNumber": 1, "description": "...", "detectedText": "..."}],',
+                '  "visualSummary": "Overall description of the visual progression"',
+                '}',
+              ].join('\n'),
+            })
 
-          visionProvider = vRes.provider
-          visionModel = vRes.model
+            visionProvider = vRes.provider
+            visionModel = vRes.model
 
-          const parsedFrames = parseLlmJson<VisionFramesJson>(vRes.content, {
-            visualSummary: vRes.content,
-            frames: [],
-          })
+            const parsedFrames = parseLlmJson<VisionFramesJson>(vRes.content, {
+              visualSummary: vRes.content,
+              frames: [],
+            })
 
-          if (Array.isArray(parsedFrames.frames) && parsedFrames.frames.length > 0) {
-            parsedFrames.frames.forEach((item, idx) => {
-              const frameMeta = images[idx] || images[images.length - 1]
+            if (Array.isArray(parsedFrames.frames) && parsedFrames.frames.length > 0) {
+              parsedFrames.frames.forEach((item, idx) => {
+                const frameMeta = images[idx] || images[images.length - 1]
+                frameInsights.push({
+                  timestampSec: frameMeta.approxSec,
+                  description: (item.description || '').trim() || 'Visual frame captured.',
+                  ...(item.detectedText ? { detectedText: item.detectedText.trim() } : {}),
+                  ...(frameMeta.frameStorageKey
+                    ? { frameStorageKey: frameMeta.frameStorageKey }
+                    : {}),
+                })
+              })
+            } else if (parsedFrames.visualSummary) {
+              frameInsights.push({
+                timestampSec: 0,
+                description: parsedFrames.visualSummary.trim(),
+                ...(images[0]?.frameStorageKey
+                  ? { frameStorageKey: images[0].frameStorageKey }
+                  : {}),
+              })
+            }
+          } catch (visionErr) {
+            // Preserve persisted keyframe keys even when Vision LLM hits quota
+            images.forEach((frameMeta) => {
               frameInsights.push({
                 timestampSec: frameMeta.approxSec,
-                description: (item.description || '').trim() || 'Visual frame captured.',
-                ...(item.detectedText ? { detectedText: item.detectedText.trim() } : {}),
+                description: `Video keyframe captured at ${frameMeta.approxSec}s.`,
+                ...(frameMeta.frameStorageKey
+                  ? { frameStorageKey: frameMeta.frameStorageKey }
+                  : {}),
               })
             })
-          } else if (parsedFrames.visualSummary) {
-            frameInsights.push({
-              timestampSec: 0,
-              description: parsedFrames.visualSummary.trim(),
-            })
+            console.warn(
+              '[VideoPipeline] Vision analysis skipped, kept extracted keyframes:',
+              visionErr instanceof Error ? visionErr.message : visionErr
+            )
           }
         }
       } catch (err) {

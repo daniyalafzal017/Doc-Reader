@@ -5,7 +5,7 @@ import { ChatPromptTemplate } from '@langchain/core/prompts'
 import { StringOutputParser } from '@langchain/core/output_parsers'
 import { env } from './environment.js'
 
-export type AiProviderId = 'neon' | 'groq' | 'gemini' | 'openrouter'
+export type AiProviderId = 'neon' | 'groq' | 'gemini' | 'openrouter' | 'pollinations'
 
 export interface GatewayModelEntry {
   id: string
@@ -21,6 +21,8 @@ export const FREE_PROVIDER_MODELS = {
     text: 'gemini-3.5-flash-lite',
     textFallback: 'gemini-2.5-flash-lite',
     vision: 'gemini-3.5-flash-lite',
+    image: 'gemini-3.1-flash-image',
+    imageFallback: 'gemini-2.5-flash-image',
     embedding: 'gemini-embedding-001',
   },
   groq: {
@@ -33,6 +35,10 @@ export const FREE_PROVIDER_MODELS = {
     text: 'nvidia/nemotron-3.5-super-vl:free',
     textFallback: 'openrouter/free',
     vision: 'nvidia/nemotron-3.5-super-vl:free',
+  },
+  pollinations: {
+    image: 'flux',
+    imageFallback: 'turbo',
   },
 } as const
 
@@ -53,7 +59,9 @@ export function getGoogleGenAiClient(): GoogleGenAI {
   return new GoogleGenAI({ apiKey: env.geminiApiKey })
 }
 
-export function getFreeProviderClient(provider: Exclude<AiProviderId, 'neon'>): OpenAI {
+export function getFreeProviderClient(
+  provider: Exclude<AiProviderId, 'neon' | 'pollinations'>
+): OpenAI {
   if (provider === 'groq') {
     if (!env.groqApiKey) throw new Error('GROQ_API_KEY is not configured in .env')
     return new OpenAI({
@@ -257,12 +265,14 @@ export async function chatCompletion(params: {
     groq: FREE_PROVIDER_MODELS.groq.text,
     gemini: FREE_PROVIDER_MODELS.gemini.text,
     openrouter: FREE_PROVIDER_MODELS.openrouter.text,
+    pollinations: FREE_PROVIDER_MODELS.pollinations.image,
   }
 
   const start = Date.now()
   let lastError: unknown
 
   for (const provider of providerOrder) {
+    if (provider === 'pollinations') continue
     const model =
       provider === (params.provider || providerOrder[0]) && params.model
         ? params.model
@@ -285,7 +295,11 @@ export async function chatCompletion(params: {
       }
 
       const client =
-        provider === 'neon' ? getNeonGatewayClient() : getFreeProviderClient(provider)
+        provider === 'neon'
+          ? getNeonGatewayClient()
+          : getFreeProviderClient(
+              provider as Exclude<AiProviderId, 'neon' | 'pollinations'>
+            )
 
       const completion = await client.chat.completions.create({
         model,
@@ -608,6 +622,135 @@ export async function transcribeAudio(params: {
   }
 
   throw new Error(`Audio transcription failed (${errors.join(' | ')})`)
+}
+
+/**
+ * Generates an image using live free image generation models.
+ * Supports optional Gemini native image generation first (when billed/quota available),
+ * and reliably serves live FLUX / Turbo generation via Pollinations.
+ */
+export async function generateAiImage(params: {
+  prompt: string
+  width?: number
+  height?: number
+  model?: string
+  preferGemini?: boolean
+}): Promise<{
+  buffer: Buffer
+  mimeType: string
+  provider: string
+  model: string
+  prompt: string
+  width: number
+  height: number
+  latencyMs: number
+}> {
+  const start = Date.now()
+  const cleanPrompt = params.prompt.replace(/\s+/g, ' ').trim().slice(0, 700)
+  const width = Math.min(1280, Math.max(256, Math.round(params.width ?? 1024)))
+  const height = Math.min(1280, Math.max(256, Math.round(params.height ?? 1024)))
+  const errors: string[] = []
+
+  if (params.preferGemini && env.geminiApiKey) {
+    for (const geminiModel of [
+      FREE_PROVIDER_MODELS.gemini.image,
+      FREE_PROVIDER_MODELS.gemini.imageFallback,
+    ]) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: cleanPrompt }] }],
+            generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+          }),
+          signal: AbortSignal.timeout(25000),
+        })
+        if (res.ok) {
+          const data = (await res.json()) as {
+            candidates?: Array<{
+              content?: {
+                parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }>
+              }
+            }>
+          }
+          const parts = data.candidates?.[0]?.content?.parts || []
+          const imgPart = parts.find((p) => p.inlineData?.data)
+          if (imgPart?.inlineData?.data) {
+            const buffer = Buffer.from(imgPart.inlineData.data, 'base64')
+            if (buffer.byteLength > 500) {
+              return {
+                buffer,
+                mimeType: imgPart.inlineData.mimeType || 'image/png',
+                provider: 'gemini',
+                model: geminiModel,
+                prompt: cleanPrompt,
+                width,
+                height,
+                latencyMs: Date.now() - start,
+              }
+            }
+          }
+        } else {
+          errors.push(`gemini(${geminiModel}): HTTP ${res.status}`)
+        }
+      } catch (err) {
+        errors.push(
+          `gemini(${geminiModel}): ${err instanceof Error ? err.message : String(err)}`
+        )
+      }
+    }
+  }
+
+  const candidateModels = params.model
+    ? [params.model, FREE_PROVIDER_MODELS.pollinations.imageFallback]
+    : [
+        FREE_PROVIDER_MODELS.pollinations.image,
+        FREE_PROVIDER_MODELS.pollinations.imageFallback,
+      ]
+
+  for (const modelName of candidateModels) {
+    try {
+      const seed = Math.floor(Math.random() * 1_000_000)
+      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}?model=${encodeURIComponent(modelName)}&width=${width}&height=${height}&nologo=true&seed=${seed}`
+      const res = await fetch(url, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(45000),
+      })
+      const contentType = (res.headers.get('content-type') || '').toLowerCase()
+      if (!res.ok) {
+        errors.push(`pollinations(${modelName}): HTTP ${res.status}`)
+        continue
+      }
+      if (!contentType.startsWith('image/')) {
+        errors.push(`pollinations(${modelName}): unexpected content-type "${contentType}"`)
+        continue
+      }
+      const arr = await res.arrayBuffer()
+      const buffer = Buffer.from(arr)
+      if (buffer.byteLength <= 500) {
+        errors.push(`pollinations(${modelName}): image buffer too small (${buffer.byteLength}B)`)
+        continue
+      }
+      return {
+        buffer,
+        mimeType: contentType.split(';')[0] || 'image/jpeg',
+        provider: 'pollinations',
+        model: modelName,
+        prompt: cleanPrompt,
+        width,
+        height,
+        latencyMs: Date.now() - start,
+      }
+    } catch (err) {
+      errors.push(
+        `pollinations(${modelName}): ${err instanceof Error ? err.message : String(err)}`
+      )
+    }
+  }
+
+  throw new Error(`Image generation failed (${errors.join(' | ')})`)
 }
 
 export async function embedTexts(texts: string[]): Promise<number[][] | null> {

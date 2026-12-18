@@ -227,6 +227,11 @@ export const AiAnalysisService = {
             mimeType: effectiveMime,
             isAudioOnly,
             preferredProvider: options.provider as AiProviderId | undefined,
+            storageContext: {
+              workspaceId: file.workspace_id,
+              folderId: file.folder_id,
+              documentId: file.id,
+            },
             onProgress: reportProgress,
           })
         } else {

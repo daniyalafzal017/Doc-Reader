@@ -8,6 +8,8 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
+import { useNavigate } from 'react-router-dom'
+import type { MarkdownCitation } from '@packages/library'
 import { useAuthStore } from '../../../store/useAuthStore'
 import type { DocumentItem, FolderMember } from '../../../types/models'
 import {
@@ -51,6 +53,7 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
   filesCount,
   onBackToFiles,
 }) => {
+  const navigate = useNavigate()
   const { user } = useAuthStore()
   const ragMutation = useRagQuery()
   const deleteSessionMutation = useDeleteChatSession(folderId)
@@ -339,6 +342,7 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
         documentIds: effectiveDocIds.length > 0 ? effectiveDocIds : undefined,
         userIds: effectiveUserIds.length > 0 ? effectiveUserIds : undefined,
         provider: modelChoice === 'auto' ? undefined : modelChoice,
+        responseMode: modelChoice === 'pollinations' ? 'image' : 'auto',
         history: turns.slice(-6).map((t) => ({ role: t.role, content: t.content })),
       })
 
@@ -352,6 +356,8 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
           id: res.assistantMessageId || `opt-a-${Date.now()}`,
           role: 'assistant',
           content: res.answer,
+          images: res.images,
+          citations: res.citations,
         },
       ])
     } catch (err: unknown) {
@@ -462,6 +468,13 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
           isMessagesLoading={isMessagesLoading}
           hasActiveSession={Boolean(activeSessionId)}
           isPending={ragMutation.isPending}
+          isImageMode={modelChoice === 'pollinations'}
+          onOpenCitation={(cite: MarkdownCitation) => {
+            setIsFullscreen(false)
+            const ws = cite.workspaceId || workspaceId
+            const fld = cite.folderId || folderId
+            navigate(`/workspaces/${ws}/folders/${fld}/files/${cite.documentId}`)
+          }}
         />
 
         <AssistantComposer

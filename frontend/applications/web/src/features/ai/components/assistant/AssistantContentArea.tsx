@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type FC } from 'react'
-import { Check, Copy, FileText, Sparkles } from 'lucide-react'
-import { MarkdownViewer, Spinner } from '@packages/library'
+import { Check, Copy, Download, FileText, Image as ImageIcon, Sparkles } from 'lucide-react'
+import {
+  FileViewerModal,
+  MarkdownViewer,
+  Spinner,
+  type FileViewerFile,
+  type MarkdownCitation,
+} from '@packages/library'
 import {
   CATEGORY_TABS,
   type AssistantCategoryFilter,
@@ -15,6 +21,8 @@ interface AssistantContentAreaProps {
   isMessagesLoading: boolean
   hasActiveSession: boolean
   isPending: boolean
+  isImageMode?: boolean
+  onOpenCitation?: (citation: MarkdownCitation) => void
 }
 
 export const AssistantContentArea: FC<AssistantContentAreaProps> = ({
@@ -25,9 +33,12 @@ export const AssistantContentArea: FC<AssistantContentAreaProps> = ({
   isMessagesLoading,
   hasActiveSession,
   isPending,
+  isImageMode = false,
+  onOpenCitation,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [previewImage, setPreviewImage] = useState<FileViewerFile | null>(null)
 
   // Scroll ONLY this internal container (never scrollIntoView, which shifts parent <main>)
   useEffect(() => {
@@ -143,7 +154,78 @@ export const AssistantContentArea: FC<AssistantContentAreaProps> = ({
                       )}
                     </button>
                   </div>
-                  <MarkdownViewer content={turn.content} compact />
+                  {turn.images && turn.images.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-1">
+                      {turn.images.map((img) => {
+                        const badgeText =
+                          img.kind === 'generated'
+                            ? (img.model || 'FLUX').toUpperCase()
+                            : img.kind === 'video_frame'
+                              ? `Video @${img.timestampSec ?? 0}s`
+                              : img.kind === 'user'
+                                ? 'Profile'
+                                : 'Storage'
+
+                        return (
+                          <div
+                            key={img.id}
+                            className="rounded-xl border border-border bg-card overflow-hidden shadow-xs group"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewImage({
+                                  id: img.id,
+                                  name: img.caption || 'Visual Match',
+                                  url: img.url,
+                                  mimeType: 'image/jpeg',
+                                  summary: img.prompt,
+                                })
+                              }
+                              className="block w-full bg-muted overflow-hidden"
+                              title="Preview full image"
+                            >
+                              <img
+                                src={img.url}
+                                alt={img.caption || 'AI visual'}
+                                className="w-full max-h-72 object-cover group-hover:scale-[1.01] transition-transform"
+                              />
+                            </button>
+                            <div className="px-3 py-2 flex items-center justify-between gap-2 border-t border-border/60 bg-card text-[11px]">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <ImageIcon className="h-3.5 w-3.5 text-primary shrink-0" />
+                                <span className="truncate font-medium text-foreground">
+                                  {img.caption}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="px-1.5 py-0.5 rounded bg-muted text-muted-foreground text-[10px] font-semibold">
+                                  {badgeText}
+                                </span>
+                                <a
+                                  href={img.url}
+                                  download={img.caption || 'image.jpg'}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label="Download image"
+                                  className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </a>
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  <MarkdownViewer
+                    content={turn.content}
+                    compact
+                    citations={turn.citations}
+                    onOpenCitation={onOpenCitation}
+                  />
                 </div>
               )}
             </div>
@@ -152,10 +234,18 @@ export const AssistantContentArea: FC<AssistantContentAreaProps> = ({
           {isPending && (
             <div className="flex items-center gap-2.5 text-xs text-muted-foreground py-1">
               <Spinner size="sm" />
-              <span>Thinking...</span>
+              <span>{isImageMode ? 'Generating image...' : 'Thinking...'}</span>
             </div>
           )}
         </div>
+      )}
+
+      {previewImage && (
+        <FileViewerModal
+          isOpen={Boolean(previewImage)}
+          onClose={() => setPreviewImage(null)}
+          file={previewImage}
+        />
       )}
     </div>
   )
