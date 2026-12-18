@@ -1,0 +1,8 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/library" },
+    { "path": "./applications/user" },
+    { "path": "./applications/admin" }
+  ]
+}
