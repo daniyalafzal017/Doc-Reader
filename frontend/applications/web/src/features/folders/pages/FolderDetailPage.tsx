@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   Folder,
@@ -119,6 +119,15 @@ export const FolderDetailPage: FC = () => {
   const [showDeleteFolderDialog, setShowDeleteFolderDialog] = useState(false)
   const [activeTab, setActiveTab] = useState<'files' | 'ai'>('files')
   const progressByDocId = useOcrProgressStore((s) => s.progressByDocId)
+
+  useEffect(() => {
+    if (activeTab === 'ai') {
+      const mainEl = document.querySelector('main')
+      if (mainEl) {
+        mainEl.scrollTop = 0
+      }
+    }
+  }, [activeTab])
 
   const { workspace } = useWorkspace(workspaceId)
   const {
@@ -573,7 +582,7 @@ export const FolderDetailPage: FC = () => {
 
   if (activeTab === 'ai') {
     return (
-      <div className="h-[calc(100vh-6.25rem)] sm:h-[calc(100vh-7.25rem)] lg:h-[calc(100vh-8.25rem)] w-full overflow-hidden rounded-2xl border border-border/70 bg-card/60 shadow-xs animate-in fade-in-0 duration-200">
+      <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card/60 shadow-xs animate-in fade-in-0 duration-200">
         <FolderAiAssistant
           workspaceId={workspace?.id || folder.workspaceId}
           folderId={folder.id}

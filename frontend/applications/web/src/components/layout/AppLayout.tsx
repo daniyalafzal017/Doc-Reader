@@ -61,11 +61,11 @@ export const AppLayout: FC<AppLayoutProps> = ({
         </div>
 
         {/* Dynamic Content View Container - Full Width, Fluid, the ONLY scrollable area with Tailwind Scrollbar */}
-        <main className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 lg:p-8 custom-scrollbar scrollbar-thin scrollbar-thumb-border hover:scrollbar-thumb-primary/50 scrollbar-track-transparent">
+        <main className="flex-1 min-h-0 flex flex-col overflow-y-auto p-4 sm:p-6 lg:p-8 custom-scrollbar scrollbar-thin scrollbar-thumb-border hover:scrollbar-thumb-primary/50 scrollbar-track-transparent">
           {notice && (
             <div
               role="alert"
-              className={`mb-5 p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs sm:text-sm font-medium animate-in fade-in-0 ${
+              className={`shrink-0 mb-5 p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs sm:text-sm font-medium animate-in fade-in-0 ${
                 notice.type === 'error' || notice.type === 'warning'
                   ? 'bg-destructive/10 text-destructive border-destructive/30'
                   : 'bg-primary/10 text-primary border-primary/30'
