@@ -21,6 +21,9 @@ import { env } from '../../../config/env'
 import { queryKeys } from '../../../config/queryKeys'
 import { useAuthStore } from '../../../store/useAuthStore'
 import { appRoutes } from '../../../utils/routes'
+import { useAiModelConfigs } from '../../settings/hooks/useSettings'
+import { AiModelConfigModal } from '../../settings/components/AiModelConfigModal'
+import { AssistantNoModelView } from './AssistantNoModelView'
 import type { DocumentItem, FolderMember } from '../../../types/models'
 import {
   useChatMessages,
@@ -109,6 +112,39 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { user } = useAuthStore()
+  const {
+    configs: aiConfigs,
+    activeConfig: activeAiConfig,
+    presets: aiPresets,
+    isLoading: isAiConfigsLoading,
+    createConfig: createAiConfig,
+    isCreating: isCreatingAiConfig,
+    updateConfig: updateAiConfig,
+    isUpdating: isUpdatingAiConfig,
+    activateConfig: activateAiConfig,
+    testConfig: testAiConfig,
+    isTesting: isTestingAiConfig,
+  } = useAiModelConfigs()
+  const [showAddModelModal, setShowAddModelModal] = useState(false)
+  const [selectedConfigId, setSelectedConfigId] = useState<string | null>(null)
+  const resolvedActiveAiConfig =
+    (selectedConfigId ? aiConfigs.find((c) => c.id === selectedConfigId) : null) ||
+    activeAiConfig ||
+    null
+  const hasNoAiModel = !isAiConfigsLoading && aiConfigs.length === 0
+
+  useEffect(() => {
+    if (activeAiConfig?.id) {
+      setSelectedConfigId(activeAiConfig.id)
+    }
+  }, [activeAiConfig?.id])
+
+  const handleSelectAiConfig = (configId: string) => {
+    setSelectedConfigId(configId)
+    aiConfigIdRef.current = configId
+    void activateAiConfig(configId)
+  }
+
   const deleteSessionMutation = useDeleteChatSession(folderId)
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
@@ -162,6 +198,7 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
   const boundFilesRef = useRef(boundFiles)
   const boundUsersRef = useRef(boundUsers)
   const modelChoiceRef = useRef(modelChoice)
+  const aiConfigIdRef = useRef<string | undefined>(resolvedActiveAiConfig?.id)
 
   activeSessionIdRef.current = activeSessionId
   folderIdRef.current = folderId
@@ -169,6 +206,7 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
   boundFilesRef.current = boundFiles
   boundUsersRef.current = boundUsers
   modelChoiceRef.current = modelChoice
+  aiConfigIdRef.current = resolvedActiveAiConfig?.id
 
   // @ Mention & File Picker Popover
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -204,6 +242,7 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
               modelChoiceRef.current === 'auto'
                 ? undefined
                 : modelChoiceRef.current,
+            aiConfigId: aiConfigIdRef.current || undefined,
             persist: true,
           },
         },
@@ -592,6 +631,10 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
   const askQuestion = async (rawText: string) => {
     const clean = rawText.trim()
     if (!clean || isStreaming) return
+    if (hasNoAiModel) {
+      setShowAddModelModal(true)
+      return
+    }
 
     setErrorMsg(null)
     setPickerOpen(false)
@@ -708,61 +751,108 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
           onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
         />
 
-        <AssistantContentArea
-          firstName={firstName}
-          selectedCategory={selectedCategory}
-          onSelectCategory={setSelectedCategory}
-          turns={turns}
-          isMessagesLoading={isMessagesLoading}
-          hasActiveSession={Boolean(activeSessionId)}
-          isPending={isStreaming}
-          onOpenCitation={(cite: MarkdownCitation) => {
-            setIsFullscreen(false)
-            const ws = cite.workspaceRef || cite.workspaceId || workspaceId
-            const fld = cite.folderRef || cite.folderId || folderId
-            const doc = cite.documentRef || cite.documentId
-            navigate(appRoutes.content(ws, fld, doc))
-          }}
-        />
+        {hasNoAiModel && turns.length === 0 ? (
+          <AssistantNoModelView
+            presets={aiPresets}
+            onAddModel={() => setShowAddModelModal(true)}
+            onOpenSettings={() => {
+              setIsFullscreen(false)
+              navigate('/settings?tab=ai')
+            }}
+          />
+        ) : (
+          <>
+            <AssistantContentArea
+              firstName={firstName}
+              selectedCategory={selectedCategory}
+              onSelectCategory={setSelectedCategory}
+              turns={turns}
+              isMessagesLoading={isMessagesLoading}
+              hasActiveSession={Boolean(activeSessionId)}
+              isPending={isStreaming}
+              onOpenCitation={(cite: MarkdownCitation) => {
+                setIsFullscreen(false)
+                const ws = cite.workspaceRef || cite.workspaceId || workspaceId
+                const fld = cite.folderRef || cite.folderId || folderId
+                const doc = cite.documentRef || cite.documentId
+                navigate(appRoutes.content(ws, fld, doc))
+              }}
+            />
 
-        <AssistantComposer
-          inputRef={inputRef}
-          folderName={folderName}
-          question={question}
-          onChangeQuestion={handleInputChange}
-          onKeyDown={handleKeyDown}
-          onSubmit={handleSubmit}
-          onStop={stop}
-          isPending={isStreaming}
-          hasConversation={hasConversation}
-          errorMsg={errorMsg}
-          boundFiles={boundFiles}
-          boundUsers={boundUsers}
-          onRemoveFile={(fileId) =>
-            setBoundFiles((prev) => prev.filter((f) => f.id !== fileId))
-          }
-          onRemoveUser={(userId) =>
-            setBoundUsers((prev) => prev.filter((u) => u.id !== userId))
-          }
-          pickerOpen={pickerOpen}
-          showToolsMenu={showToolsMenu}
-          mentionOptions={mentionOptions}
-          highlightedIndex={highlightedIndex}
-          onClosePicker={() => {
-            setPickerOpen(false)
-            setMentionTriggerIndex(null)
-          }}
-          onToggleAddFilesPicker={toggleAddFilesPicker}
-          onToggleToolsMenu={() => {
-            setPickerOpen(false)
-            setShowToolsMenu((prev) => !prev)
-          }}
-          onSelectMentionOption={selectMentionOption}
-          onSelectToolPrompt={(tpl) => void askQuestion(tpl)}
-          modelChoice={modelChoice}
-          onChangeModelChoice={setModelChoice}
-        />
+            {hasNoAiModel ? (
+              <div className="shrink-0 relative z-20 w-full px-4 sm:px-6 pt-2 pb-4">
+                <div className="w-full max-w-3xl mx-auto">
+                  <AssistantNoModelView
+                    compact
+                    presets={aiPresets}
+                    onAddModel={() => setShowAddModelModal(true)}
+                    onOpenSettings={() => {
+                      setIsFullscreen(false)
+                      navigate('/settings?tab=ai')
+                    }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <AssistantComposer
+                inputRef={inputRef}
+                folderName={folderName}
+                question={question}
+                onChangeQuestion={handleInputChange}
+                onKeyDown={handleKeyDown}
+                onSubmit={handleSubmit}
+                onStop={stop}
+                isPending={isStreaming}
+                hasConversation={hasConversation}
+                errorMsg={errorMsg}
+                boundFiles={boundFiles}
+                boundUsers={boundUsers}
+                onRemoveFile={(fileId) =>
+                  setBoundFiles((prev) => prev.filter((f) => f.id !== fileId))
+                }
+                onRemoveUser={(userId) =>
+                  setBoundUsers((prev) => prev.filter((u) => u.id !== userId))
+                }
+                pickerOpen={pickerOpen}
+                showToolsMenu={showToolsMenu}
+                mentionOptions={mentionOptions}
+                highlightedIndex={highlightedIndex}
+                onClosePicker={() => {
+                  setPickerOpen(false)
+                  setMentionTriggerIndex(null)
+                }}
+                onToggleAddFilesPicker={toggleAddFilesPicker}
+                onToggleToolsMenu={() => {
+                  setPickerOpen(false)
+                  setShowToolsMenu((prev) => !prev)
+                }}
+                onSelectMentionOption={selectMentionOption}
+                onSelectToolPrompt={(tpl) => void askQuestion(tpl)}
+                aiConfigs={aiConfigs}
+                activeAiConfig={resolvedActiveAiConfig}
+                isAiConfigsLoading={isAiConfigsLoading}
+                onSelectAiConfig={handleSelectAiConfig}
+                onManageAiModels={() => {
+                  setIsFullscreen(false)
+                  navigate('/settings?tab=ai')
+                }}
+              />
+            )}
+          </>
+        )}
       </div>
+
+      <AiModelConfigModal
+        open={showAddModelModal}
+        editingConfig={null}
+        presets={aiPresets}
+        isSubmitting={isCreatingAiConfig || isUpdatingAiConfig}
+        isTesting={isTestingAiConfig}
+        onClose={() => setShowAddModelModal(false)}
+        onCreate={createAiConfig}
+        onUpdate={updateAiConfig}
+        onTest={testAiConfig}
+      />
     </div>
   )
 }

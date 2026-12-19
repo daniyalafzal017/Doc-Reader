@@ -255,3 +255,28 @@ CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_session_created
 
 ALTER TABLE ai_chat_messages
   ADD COLUMN IF NOT EXISTS citations JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+-- ==============================================================================
+-- User-Managed AI Model & API Key Configurations (BYOK Free / Paid Models)
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS user_ai_models (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  model_name TEXT NOT NULL,
+  api_key_encrypted TEXT NOT NULL,
+  api_key_hint TEXT NOT NULL DEFAULT '',
+  base_url TEXT NOT NULL DEFAULT '',
+  tier TEXT NOT NULL DEFAULT 'free',
+  supports_vision BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT FALSE,
+  last_tested_at TIMESTAMPTZ,
+  last_test_status TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_ai_models_user
+  ON user_ai_models(user_id, is_active DESC, created_at DESC);

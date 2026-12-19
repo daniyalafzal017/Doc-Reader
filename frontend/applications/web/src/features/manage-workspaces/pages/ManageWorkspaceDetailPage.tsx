@@ -11,7 +11,6 @@ import {
   LogOut,
   Trash2,
   Users,
-  AlertTriangle,
   HardDrive,
   CheckCircle2,
   FileText,
@@ -31,6 +30,7 @@ import {
 } from "@packages/library";
 import { queryKeys } from "../../../config/queryKeys";
 import { appRoutes } from "../../../utils/routes";
+import { NotFoundPage } from "../../not-found/pages/NotFoundPage";
 import { BulkMoveModal } from "../../../components/common/BulkMoveModal";
 import { folderService } from "../../folders/services/folderService";
 import { useManageWorkspaceDetail } from "../hooks/useManageWorkspaces";
@@ -196,23 +196,12 @@ export const ManageWorkspaceDetailPage: FC = () => {
 
   if (isError || !workspace) {
     return (
-      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card space-y-4">
-        <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
-        <h3 className="text-base font-bold text-foreground">
-          Workspace not found
-        </h3>
-        <p className="text-xs text-muted-foreground">
-          The requested workspace could not be located or you do not have
-          permission to view it.
-        </p>
-        <ThemeButton
-          variant="outline"
-          size="sm"
-          onClick={() => navigate("/manage-workspaces")}
-        >
-          Return to Workspace Directory
-        </ThemeButton>
-      </div>
+      <NotFoundPage
+        resource="workspace"
+        description="The requested workspace could not be located or you do not have permission to view it."
+        backTo="/manage-workspaces"
+        backLabel="Workspace Directory"
+      />
     );
   }
 

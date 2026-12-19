@@ -124,6 +124,11 @@ export const API_ENDPOINTS = {
     WORKSPACE: (workspaceId: string) => `/api/settings/workspaces/${workspaceId}`,
     UPDATE_WORKSPACE: (workspaceId: string) => `/api/settings/workspaces/${workspaceId}`,
     AI_MODELS: '/api/settings/ai-models',
+    AI_CONFIGS: '/api/settings/ai-configs',
+    AI_CONFIG_DETAIL: (configId: string) => `/api/settings/ai-configs/${configId}`,
+    AI_CONFIG_ACTIVATE: (configId: string) =>
+      `/api/settings/ai-configs/${configId}/activate`,
+    AI_CONFIG_TEST: '/api/settings/ai-configs/test',
   },
 
   ADMIN: {

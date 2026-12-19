@@ -9,8 +9,12 @@ import {
   type MarkdownCitation,
 } from '@packages/library'
 import { useRagQuery } from '../hooks/useDocumentAi'
+import { useAiModelConfigs } from '../../settings/hooks/useSettings'
+import { AiModelConfigModal } from '../../settings/components/AiModelConfigModal'
+import { AiModelSelectorPopover } from './AiModelSelectorPopover'
+import { AssistantNoModelView } from './AssistantNoModelView'
 import { appRoutes } from '../../../utils/routes'
-import type { AiPipelineType, AiProviderId, RagCitation } from '../types'
+import type { AiPipelineType, RagCitation } from '../types'
 
 interface RagChatPanelProps {
   documentId?: string
@@ -75,9 +79,28 @@ export const RagChatPanel: FC<RagChatPanelProps> = ({
 }) => {
   const navigate = useNavigate()
   const ragMutation = useRagQuery()
+  const {
+    configs: aiConfigs,
+    activeConfig: activeAiConfig,
+    presets: aiPresets,
+    isLoading: isAiConfigsLoading,
+    createConfig: createAiConfig,
+    isCreating: isCreatingAiConfig,
+    updateConfig: updateAiConfig,
+    isUpdating: isUpdatingAiConfig,
+    activateConfig: activateAiConfig,
+    testConfig: testAiConfig,
+    isTesting: isTestingAiConfig,
+  } = useAiModelConfigs()
+  const [showAddModelModal, setShowAddModelModal] = useState(false)
+  const [selectedConfigId, setSelectedConfigId] = useState<string | null>(null)
+  const resolvedActiveConfig =
+    (selectedConfigId ? aiConfigs.find((c) => c.id === selectedConfigId) : null) ||
+    activeAiConfig ||
+    null
+  const hasNoAiModel = !isAiConfigsLoading && aiConfigs.length === 0
 
   const [question, setQuestion] = useState('')
-  const [provider, setProvider] = useState<'auto' | AiProviderId>('auto')
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
@@ -103,7 +126,7 @@ export const RagChatPanel: FC<RagChatPanelProps> = ({
         documentId,
         folderId,
         workspaceId,
-        provider: provider === 'auto' ? undefined : provider,
+        aiConfigId: resolvedActiveConfig?.id || undefined,
         history: nextTurns.slice(-6).map((t) => ({ role: t.role, content: t.content })),
       })
 
@@ -159,17 +182,19 @@ export const RagChatPanel: FC<RagChatPanelProps> = ({
           </p>
         </div>
 
-        <select
-          aria-label="Select AI Provider"
-          value={provider}
-          onChange={(e) => setProvider(e.target.value as 'auto' | AiProviderId)}
-          className="h-8 px-2.5 rounded-lg border border-border bg-background text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring shrink-0"
-        >
-          <option value="auto">Auto (Best Free Model)</option>
-          <option value="groq">Groq GPT-OSS 120B (Live Free)</option>
-          <option value="gemini">Gemini 3.5 Flash (Live Free)</option>
-          <option value="openrouter">OpenRouter Nemotron (Live Free)</option>
-        </select>
+        <AiModelSelectorPopover
+          configs={aiConfigs}
+          activeConfig={resolvedActiveConfig}
+          isLoading={isAiConfigsLoading}
+          onSelectConfig={(configId) => {
+            setSelectedConfigId(configId)
+            void activateAiConfig(configId)
+          }}
+          onManageModels={() => navigate('/settings?tab=ai')}
+          side="bottom"
+          align="end"
+          triggerClassName="rounded-lg bg-background shrink-0"
+        />
       </div>
 
       {/* Starter Prompt Chips */}
@@ -279,32 +304,55 @@ export const RagChatPanel: FC<RagChatPanelProps> = ({
         </div>
       )}
 
-      {/* Ask Form */}
-      <form onSubmit={handleSubmit} className="flex items-end gap-2 pt-2 border-t border-border/50">
-        <div className="flex-1">
-          <ThemeInput
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder={
-              documentId
-                ? 'Ask a question about this file...'
-                : 'Ask a question across all files in this folder...'
-            }
-            disabled={ragMutation.isPending}
+      {/* Ask Form / No-Model Guard */}
+      {hasNoAiModel ? (
+        <div className="pt-2 border-t border-border/50">
+          <AssistantNoModelView
+            compact
+            presets={aiPresets}
+            onAddModel={() => setShowAddModelModal(true)}
+            onOpenSettings={() => navigate('/settings?tab=ai')}
           />
         </div>
-        <ThemeButton
-          type="submit"
-          variant="primary"
-          size="default"
-          isLoading={ragMutation.isPending}
-          loadingText="Asking"
-          leftIcon={<Send className="h-3.5 w-3.5" />}
-          disabled={!question.trim()}
-        >
-          Ask
-        </ThemeButton>
-      </form>
+      ) : (
+        <form onSubmit={handleSubmit} className="flex items-end gap-2 pt-2 border-t border-border/50">
+          <div className="flex-1">
+            <ThemeInput
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder={
+                documentId
+                  ? 'Ask a question about this file...'
+                  : 'Ask a question across all files in this folder...'
+              }
+              disabled={ragMutation.isPending}
+            />
+          </div>
+          <ThemeButton
+            type="submit"
+            variant="primary"
+            size="default"
+            isLoading={ragMutation.isPending}
+            loadingText="Asking"
+            leftIcon={<Send className="h-3.5 w-3.5" />}
+            disabled={!question.trim()}
+          >
+            Ask
+          </ThemeButton>
+        </form>
+      )}
+
+      <AiModelConfigModal
+        open={showAddModelModal}
+        editingConfig={null}
+        presets={aiPresets}
+        isSubmitting={isCreatingAiConfig || isUpdatingAiConfig}
+        isTesting={isTestingAiConfig}
+        onClose={() => setShowAddModelModal(false)}
+        onCreate={createAiConfig}
+        onUpdate={updateAiConfig}
+        onTest={testAiConfig}
+      />
     </div>
   )
 }

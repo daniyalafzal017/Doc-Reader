@@ -16,7 +16,6 @@ import {
   ShieldCheck,
   HardDrive,
   Lock,
-  AlertTriangle,
   Trash2,
   Users,
 } from 'lucide-react'
@@ -45,6 +44,7 @@ import {
 } from '@packages/library'
 import { queryKeys } from '../../../config/queryKeys'
 import { appRoutes } from '../../../utils/routes'
+import { NotFoundPage } from '../../not-found/pages/NotFoundPage'
 import { BulkMoveModal } from '../../../components/common/BulkMoveModal'
 import { useAuthStore } from '../../../store/useAuthStore'
 import { folderService } from '../../folders/services/folderService'
@@ -218,20 +218,11 @@ export const WorkspacePage: FC = () => {
 
   if (!workspace) {
     return (
-      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card space-y-4">
-        <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
-        <h2 className="text-base font-bold text-foreground">Workspace not found</h2>
-        <p className="text-xs text-muted-foreground">
-          This workspace does not exist or you do not have access to it.
-        </p>
-        <ThemeButton
-          variant="outline"
-          size="sm"
-          onClick={() => navigate('/manage-workspaces')}
-        >
-          Go to Manage Workspaces
-        </ThemeButton>
-      </div>
+      <NotFoundPage
+        resource="workspace"
+        backTo="/manage-workspaces"
+        backLabel="Manage Workspaces"
+      />
     )
   }
 

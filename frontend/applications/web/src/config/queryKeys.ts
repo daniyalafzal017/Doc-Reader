@@ -61,6 +61,7 @@ export const queryKeys = {
   settings: {
     workspace: (workspaceId?: string) => ['settings', workspaceId || ''] as const,
     aiModels: () => ['settings', 'ai-models'] as const,
+    aiConfigs: () => ['settings', 'ai-configs'] as const,
   },
   meetings: {
     all: () => ['meetings'] as const,

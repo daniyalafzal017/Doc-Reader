@@ -36,8 +36,8 @@ export const AssistantTopBar: FC<AssistantTopBarProps> = ({
   onToggleFullscreen,
 }) => {
   return (
-    <header className="h-12 shrink-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-5 border-b border-border/60 bg-card/85 backdrop-blur-md">
-      <div className="flex items-center gap-2 min-w-0">
+    <header className="h-12 shrink-0 z-20 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 border-b border-border/60 bg-card/85 backdrop-blur-md">
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
         {onBackToFiles && (
           <ThemeButton
             type="button"
@@ -45,9 +45,9 @@ export const AssistantTopBar: FC<AssistantTopBarProps> = ({
             size="sm"
             leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
             onClick={onBackToFiles}
-            className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground shrink-0"
+            className="h-8 px-2 sm:px-2.5 text-xs text-muted-foreground hover:text-foreground shrink-0"
           >
-            Files
+            <span className="hidden xs:inline">Files</span>
           </ThemeButton>
         )}
 
@@ -57,18 +57,18 @@ export const AssistantTopBar: FC<AssistantTopBarProps> = ({
           size="sm"
           leftIcon={<History className="h-3.5 w-3.5 text-primary" />}
           onClick={onToggleHistory}
-          className="h-8 px-2.5 text-xs shrink-0"
+          className="h-8 px-2 sm:px-2.5 text-xs shrink-0"
         >
           Chats{sessionsCount > 0 ? ` (${sessionsCount})` : ''}
         </ThemeButton>
 
-        <span className="hidden sm:inline text-xs font-medium text-muted-foreground truncate">
+        <span className="hidden md:inline text-xs font-medium text-muted-foreground truncate">
           {folderName}
           {typeof filesCount === 'number' ? ` • ${filesCount} files` : ''}
         </span>
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
         {(hasConversation || hasActiveSession) && (
           <ThemeButton
             type="button"
@@ -76,9 +76,9 @@ export const AssistantTopBar: FC<AssistantTopBarProps> = ({
             size="sm"
             leftIcon={<Eraser className="h-3.5 w-3.5" />}
             onClick={onNewChat}
-            className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+            className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
           >
-            New chat
+            <span className="hidden sm:inline">New chat</span>
           </ThemeButton>
         )}
 

@@ -7,6 +7,7 @@ import { requireUserId } from '../../shared/auth/accessControl.js'
 import { FileModel } from '../files/file.model.js'
 import { FolderModel } from '../folders/folder.model.js'
 import { NotificationService } from '../notifications/notification.service.js'
+import { AiConfigService } from '../settings/aiConfig.service.js'
 import { AiAnalysisModel } from './ai.analysis.model.js'
 import { AiModel } from './ai.model.js'
 import type {
@@ -240,6 +241,11 @@ export const AiAnalysisService = {
         const effectiveMime = file.mime_type || contentType || 'application/octet-stream'
         const ext = (file.extension || '').toLowerCase().replace(/^\./, '')
 
+        const customConfig = await AiConfigService.resolveRuntimeConfig(
+          actingUserId || file.author_id,
+          options.aiConfigId
+        )
+
         let result: PipelineExtractionResult
 
         if (file.file_category === 'image' || effectiveMime.startsWith('image/')) {
@@ -248,6 +254,7 @@ export const AiAnalysisService = {
             fileName: file.name,
             mimeType: effectiveMime,
             preferredProvider: options.provider as AiProviderId | undefined,
+            customConfig,
             onProgress: reportProgress,
           })
         } else if (ext === 'pdf' || effectiveMime === 'application/pdf') {
@@ -255,6 +262,7 @@ export const AiAnalysisService = {
             buffer,
             fileName: file.name,
             preferredProvider: options.provider as AiProviderId | undefined,
+            customConfig,
             onProgress: reportProgress,
           })
         } else if (
@@ -271,6 +279,7 @@ export const AiAnalysisService = {
             mimeType: effectiveMime,
             isAudioOnly,
             preferredProvider: options.provider as AiProviderId | undefined,
+            customConfig,
             onProgress: reportProgress,
           })
         } else {
@@ -280,6 +289,7 @@ export const AiAnalysisService = {
             extension: ext,
             fileCategory: file.file_category,
             preferredProvider: options.provider as AiProviderId | undefined,
+            customConfig,
             onProgress: reportProgress,
           })
         }
@@ -311,6 +321,7 @@ export const AiAnalysisService = {
           folderId: file.folder_id,
           fileName: file.name,
           result,
+          customConfig,
         })
 
         const currentSummary = (file.summary || '').trim()

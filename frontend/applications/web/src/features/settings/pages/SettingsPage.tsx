@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Camera,
   Image as ImageIcon,
@@ -21,6 +21,7 @@ import {
   ImageCropperModal,
 } from '@packages/library'
 import { useSettings } from '../hooks/useSettings'
+import { AiModelConfigsSection } from '../components/AiModelConfigsSection'
 import {
   useWorkspace,
   useWorkspaceMembers,
@@ -28,11 +29,15 @@ import {
 } from '../../workspace/hooks/useWorkspace'
 import { PaginationControls } from '../../../components/common/PaginationControls'
 import { appRoutes } from '../../../utils/routes'
+import { NotFoundPage } from '../../not-found/pages/NotFoundPage'
 
 export const SettingsPage: FC = () => {
   const navigate = useNavigate()
-  const { workspaces } = useWorkspaces({ page: 1, limit: 10 })
-  const workspace = workspaces[0]
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { workspaces } = useWorkspaces({ page: 1, limit: 20 })
+  const [selectedWsId, setSelectedWsId] = useState<string>('')
+  const workspace =
+    workspaces.find((w) => w.id === selectedWsId) || workspaces[0]
   const {
     uploadWorkspaceAvatar,
     isUploadingAvatar,
@@ -43,7 +48,7 @@ export const SettingsPage: FC = () => {
     removeWorkspaceCover,
     isRemovingCover,
   } = useWorkspace(workspace?.id)
-  const { settings, availableModels, isLoading, updateSettings, isUpdating } =
+  const { settings, isLoading, updateSettings, isUpdating } =
     useSettings(workspace?.id)
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
@@ -60,9 +65,30 @@ export const SettingsPage: FC = () => {
       if (file) setCropTarget({ kind, file })
     }
 
+  const tabParam = searchParams.get('tab')
+  const validTab =
+    tabParam === 'ai' || tabParam === 'security' || tabParam === 'members'
+      ? tabParam
+      : 'general'
   const [activeTab, setActiveTab] = useState<'general' | 'ai' | 'security' | 'members'>(
-    'general'
+    validTab
   )
+
+  useEffect(() => {
+    if (
+      tabParam === 'general' ||
+      tabParam === 'ai' ||
+      tabParam === 'security' ||
+      tabParam === 'members'
+    ) {
+      setActiveTab(tabParam)
+    }
+  }, [tabParam])
+
+  const handleSelectTab = (next: 'general' | 'ai' | 'security' | 'members') => {
+    setActiveTab(next)
+    setSearchParams(next === 'general' ? {} : { tab: next }, { replace: true })
+  }
   const [membersPage, setMembersPage] = useState(1)
   const {
     members,
@@ -111,20 +137,17 @@ export const SettingsPage: FC = () => {
 
   if (!workspace) {
     return (
-      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card">
-        <Settings className="h-10 w-10 text-muted-foreground mx-auto mb-3 opacity-40" />
-        <h2 className="text-base font-bold text-foreground">No workspace selected</h2>
-        <p className="text-xs text-muted-foreground mt-1">
-          Create or join a workspace first to configure settings.
-        </p>
-      </div>
+      <NotFoundPage
+        resource="workspace"
+        code="Empty"
+        title="No workspace selected"
+        description="Create or join a workspace first to configure workspace settings."
+        primaryTo="/manage-workspaces"
+        primaryLabel="Manage Workspaces"
+        showGoBack={false}
+      />
     )
   }
-
-  const modelOptions =
-    availableModels.length > 0
-      ? availableModels
-      : ['gemini-3-flash', 'claude-sonnet-4-6', 'gpt-5-mini', 'llama-3.3-70b-versatile']
 
   return (
     <div className="space-y-8 animate-in fade-in-0 duration-300 max-w-4xl">
@@ -139,30 +162,47 @@ export const SettingsPage: FC = () => {
             Settings
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Manage preferences, AI ingestion parameters, and security for{' '}
+            Manage preferences, custom AI models & API keys, and security for{' '}
             <span className="text-foreground font-medium">{workspace.name}</span>.
           </p>
         </div>
 
-        {isSaved && (
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold border border-primary/20">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>Settings saved successfully</span>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {workspaces.length > 1 && (
+            <select
+              value={workspace.id}
+              onChange={(e) => setSelectedWsId(e.target.value)}
+              aria-label="Select workspace"
+              className="h-9 px-3 text-xs font-medium rounded-lg border border-border bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              {workspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  {ws.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {isSaved && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold border border-primary/20">
+              <CheckCircle2 className="h-4 w-4" />
+              <span>Settings saved successfully</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Settings Navigation Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-px">
         {[
           { key: 'general', label: 'General', icon: <Settings className="h-4 w-4" /> },
-          { key: 'ai', label: 'AI & Retrieval', icon: <Cpu className="h-4 w-4" /> },
+          { key: 'ai', label: 'AI & Models', icon: <Cpu className="h-4 w-4" /> },
           { key: 'security', label: 'Security & Access', icon: <Shield className="h-4 w-4" /> },
           { key: 'members', label: 'Members', icon: <Users className="h-4 w-4" /> },
         ].map((tab) => (
           <button
             key={tab.key}
-            onClick={() => setActiveTab(tab.key as typeof activeTab)}
+            type="button"
+            onClick={() => handleSelectTab(tab.key as typeof activeTab)}
             className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-t-lg transition-colors border-b-2 -mb-px ${
               activeTab === tab.key
                 ? 'border-primary text-primary bg-primary/5'
@@ -176,6 +216,53 @@ export const SettingsPage: FC = () => {
       </div>
 
       {/* Tab Panels */}
+      {activeTab === 'ai' && (
+        <div className="space-y-6">
+          <AiModelConfigsSection />
+
+          <form
+            onSubmit={handleSave}
+            className="p-5 sm:p-6 rounded-2xl border border-border bg-card space-y-4"
+          >
+            <div>
+              <h3 className="text-sm font-bold text-foreground">
+                Document Indexing Parameters
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Configure how documents are chunked for RAG search in {workspace.name}.
+              </p>
+            </div>
+            <div className="space-y-1 max-w-md">
+              <label className="text-xs font-semibold text-foreground">
+                Vector Chunk Size (Tokens)
+              </label>
+              <select
+                value={chunkSize}
+                onChange={(e) => setChunkSize(e.target.value)}
+                className="w-full h-10 px-3 text-xs rounded-lg border border-border/60 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                <option value="256">256 Tokens (Fine-grained lookup)</option>
+                <option value="512">512 Tokens (Balanced RFC standard)</option>
+                <option value="1024">1024 Tokens (High Contextual Density)</option>
+              </select>
+            </div>
+            <div className="pt-1">
+              <ThemeButton
+                type="submit"
+                variant="primary"
+                size="sm"
+                isLoading={isUpdating}
+                loadingText="Saving..."
+                leftIcon={<Save className="h-4 w-4" />}
+              >
+                Save Indexing Settings
+              </ThemeButton>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {activeTab !== 'ai' && (
       <form onSubmit={handleSave} className="space-y-6">
         {activeTab === 'general' && (
           <div className="space-y-6">
@@ -327,48 +414,6 @@ export const SettingsPage: FC = () => {
           </div>
         )}
 
-        {activeTab === 'ai' && (
-          <div className="p-6 rounded-2xl border border-border bg-card space-y-5">
-            <h3 className="text-sm font-bold text-foreground">
-              AI Ingestion & Vector Search Parameters
-            </h3>
-
-            <div className="space-y-4 max-w-md">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">
-                  Default LLM Assistant
-                </label>
-                <select
-                  value={retrievalModel}
-                  onChange={(e) => setRetrievalModel(e.target.value)}
-                  className="w-full h-10 px-3 text-xs rounded-lg border border-border/60 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-                  {modelOptions.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">
-                  Vector Chunk Size (Tokens)
-                </label>
-                <select
-                  value={chunkSize}
-                  onChange={(e) => setChunkSize(e.target.value)}
-                  className="w-full h-10 px-3 text-xs rounded-lg border border-border/60 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-                  <option value="256">256 Tokens (Fine-grained lookup)</option>
-                  <option value="512">512 Tokens (Balanced RFC standard)</option>
-                  <option value="1024">1024 Tokens (High Contextual Density)</option>
-                </select>
-              </div>
-            </div>
-          </div>
-        )}
-
         {activeTab === 'security' && (
           <div className="p-6 rounded-2xl border border-border bg-card space-y-4">
             <h3 className="text-sm font-bold text-foreground">Security Controls</h3>
@@ -449,6 +494,7 @@ export const SettingsPage: FC = () => {
           </ThemeButton>
         </div>
       </form>
+      )}
 
       <ImageCropperModal
         open={Boolean(cropTarget)}

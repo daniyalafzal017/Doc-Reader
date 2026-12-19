@@ -65,6 +65,7 @@ import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
 import { FolderAiAssistant } from '../../ai/components/FolderAiAssistant'
 import { getMediaProcessingLabels } from '../../ai/utils/processingLabels'
 import { PaginatedUserSelect } from '../../users/components/PaginatedUserSelect'
+import { NotFoundPage } from '../../not-found/pages/NotFoundPage'
 import { appRoutes } from '../../../utils/routes'
 import type { FolderMemberRole } from '../types'
 
@@ -729,32 +730,17 @@ export const FolderDetailPage: FC = () => {
 
   if (isError || !folder) {
     return (
-      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card animate-in fade-in-0 space-y-4">
-        <Folder className="h-12 w-12 text-muted-foreground mx-auto opacity-40" />
-        <h2 className="text-base font-bold text-foreground">
-          {isError ? 'Folder access unavailable' : 'Folder not found'}
-        </h2>
-        <p className="text-xs text-muted-foreground max-w-md mx-auto">
-          {error instanceof Error
+      <NotFoundPage
+        resource="folder"
+        title={isError ? 'Folder not accessible' : 'Folder not found'}
+        description={
+          error instanceof Error
             ? error.message
-            : 'Select a folder from the workspace sidebar or go back to the workspace overview.'}
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {workspace && (
-            <ThemeButton
-              variant="outline"
-              size="sm"
-              leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-              onClick={() => navigate(appRoutes.workspaceOverview(workspace))}
-            >
-              Back to {workspace.name}
-            </ThemeButton>
-          )}
-          <ThemeButton variant="primary" size="sm" onClick={() => navigate('/')}>
-            Go Home
-          </ThemeButton>
-        </div>
-      </div>
+            : 'Select a folder from the workspace sidebar or go back to the workspace overview.'
+        }
+        backTo={workspace ? appRoutes.workspaceOverview(workspace) : undefined}
+        backLabel={workspace ? `Back to ${workspace.name}` : 'Go Back'}
+      />
     )
   }
 

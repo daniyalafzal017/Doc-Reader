@@ -6,6 +6,7 @@ import {
   chatCompletionStream,
   embedTexts,
   type AiProviderId,
+  type RuntimeAiConfig,
 } from '../../config/ai.js'
 import { env } from '../../config/environment.js'
 import { getPresignedDownloadUrl } from '../../config/storage.js'
@@ -15,6 +16,7 @@ import { hasFolderPermission } from '../../shared/constants/roles.js'
 import { sealResourceId } from '../../utils/opaqueId.js'
 import { FileModel } from '../files/file.model.js'
 import { FolderModel } from '../folders/folder.model.js'
+import { AiConfigService } from '../settings/aiConfig.service.js'
 import { AiAnalysisModel } from './ai.analysis.model.js'
 import { AiChatModel } from './ai.chat.model.js'
 import { AiChatService } from './ai.chat.service.js'
@@ -439,6 +441,7 @@ export const RagService = {
     folderId: string
     fileName: string
     result: PipelineExtractionResult
+    customConfig?: RuntimeAiConfig | null
   }): Promise<number> {
     const corpus = buildRagCorpus(params.fileName, params.result)
     if (!corpus) return 0
@@ -451,7 +454,7 @@ export const RagService = {
     const batchSize = 12
     for (let i = 0; i < chunks.length; i += batchSize) {
       const slice = chunks.slice(i, i + batchSize)
-      const batchVectors = await embedTexts(slice)
+      const batchVectors = await embedTexts(slice, params.customConfig)
       if (!batchVectors) break
       batchVectors.forEach((vec, offset) => {
         embeddings[i + offset] = vec
@@ -493,7 +496,18 @@ export const RagService = {
       }
     }
 
+    const customConfig = await AiConfigService.resolveRuntimeConfig(
+      userId,
+      input.aiConfigId
+    )
+    if (!customConfig) {
+      throw new HttpError(
+        400,
+        'No AI model configured. Please add your free or paid API key and model in Settings → AI & Models.'
+      )
+    }
     const completion = await chatCompletion({
+      customConfig,
       provider: input.provider as AiProviderId | undefined,
       messages: ctx.messages,
       temperature: 0.2,
@@ -590,14 +604,26 @@ export const RagService = {
       return
     }
 
+    const customConfig = await AiConfigService.resolveRuntimeConfig(
+      userId,
+      input.aiConfigId
+    )
+    if (!customConfig) {
+      throw new HttpError(
+        400,
+        'No AI model configured. Please add your free or paid API key and model in Settings → AI & Models.'
+      )
+    }
+
     // Start citation enrichment in parallel while tokens stream!
     const citationsPromise = enrichCitations(ctx.hits).catch(() => [] as RagCitation[])
 
     let fullAnswer = ''
-    let usedProvider = input.provider || 'auto'
-    let usedModel = 'stream'
+    let usedProvider: string = customConfig?.provider || input.provider || 'auto'
+    let usedModel = customConfig?.model || 'stream'
 
     for await (const evt of chatCompletionStream({
+      customConfig,
       provider: input.provider as AiProviderId | undefined,
       messages: ctx.messages,
       temperature: 0.2,

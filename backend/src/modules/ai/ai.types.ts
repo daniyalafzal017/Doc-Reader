@@ -64,11 +64,13 @@ export interface ChatRequestInput {
   provider?: AiProviderId
   model?: string
   workspaceId?: string
+  aiConfigId?: string
 }
 
 export interface AnalyzeDocumentInput {
   force?: boolean
   provider?: AiProviderId
+  aiConfigId?: string
 }
 
 export interface DocumentAiAnalysisRow {
@@ -156,6 +158,7 @@ export interface RagQueryInput {
   workspaceId?: string
   topK?: number
   provider?: AiProviderId
+  aiConfigId?: string
   history?: Array<{ role: 'user' | 'assistant'; content: string }>
 }
 

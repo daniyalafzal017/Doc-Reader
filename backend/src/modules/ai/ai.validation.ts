@@ -14,6 +14,7 @@ export const chatBodySchema = z
     provider: z.enum(['neon', 'groq', 'gemini', 'openrouter']).optional(),
     model: z.string().optional(),
     workspaceId: z.string().optional(),
+    aiConfigId: z.string().trim().min(1).optional(),
   })
   .refine((v) => Boolean(v.prompt || (v.messages && v.messages.length > 0)), {
     message: 'Either prompt or messages is required',
@@ -22,6 +23,7 @@ export const chatBodySchema = z
 export const analyzeDocumentBodySchema = z.object({
   force: z.boolean().optional(),
   provider: z.enum(['neon', 'groq', 'gemini', 'openrouter']).optional(),
+  aiConfigId: z.string().trim().min(1).optional(),
 })
 
 export const ragQueryBodySchema = z.object({
@@ -35,6 +37,7 @@ export const ragQueryBodySchema = z.object({
   workspaceId: z.string().trim().min(1).optional(),
   topK: z.number().int().min(1).max(15).optional(),
   provider: z.enum(['neon', 'groq', 'gemini', 'openrouter']).optional(),
+  aiConfigId: z.string().trim().min(1).optional(),
   history: z
     .array(
       z.object({

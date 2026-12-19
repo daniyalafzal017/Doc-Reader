@@ -6,10 +6,12 @@ import {
 } from '../../config/ai.js'
 import { env } from '../../config/environment.js'
 import { cache } from '../../config/redis.js'
+import { HttpError } from '../../middlewares/error.middleware.js'
 import {
   assertWorkspaceMember,
   requireUserId,
 } from '../../shared/auth/accessControl.js'
+import { AiConfigService } from '../settings/aiConfig.service.js'
 import { AiModel } from './ai.model.js'
 import type { ChatRequestInput } from './ai.types.js'
 
@@ -74,14 +76,24 @@ export const AiService = {
         ? input.messages
         : [{ role: 'user' as const, content: input.prompt || '' }]
 
-    const chosenProvider: AiProviderId =
-      input.provider || env.defaultAiProvider || 'groq'
+    const customConfig = await AiConfigService.resolveRuntimeConfig(
+      uid,
+      input.aiConfigId
+    )
+    if (!customConfig) {
+      throw new HttpError(
+        400,
+        'No AI model configured. Please add your free or paid API key and model in Settings → AI & Models.'
+      )
+    }
+    const chosenProvider = customConfig.provider
     const start = Date.now()
 
     try {
       const result = await chatCompletion({
-        provider: chosenProvider,
-        model: input.model,
+        customConfig,
+        provider: input.provider || env.defaultAiProvider || 'groq',
+        model: customConfig?.model || input.model,
         messages: resolvedMessages,
       })
 
@@ -116,10 +128,7 @@ export const AiService = {
         error: {
           error: message,
           provider: chosenProvider,
-          hint:
-            chosenProvider === 'neon'
-              ? 'If using Neon AI Gateway on a Free plan, add prepaid AI credits or configure GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY in .env.local.'
-              : undefined,
+          hint: 'Verify your API key, model name, and base URL in Settings → AI & Models.',
         },
       }
     }

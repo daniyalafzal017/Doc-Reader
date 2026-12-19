@@ -1,4 +1,9 @@
-import { langChainTextCompletion, visionCompletion, type AiProviderId } from '../../../config/ai.js'
+import {
+  langChainTextCompletion,
+  visionCompletion,
+  type AiProviderId,
+  type RuntimeAiConfig,
+} from '../../../config/ai.js'
 import type { PipelineExtractionResult, ProgressReporter } from '../ai.types.js'
 import { parseLlmJson, toStringArray } from './jsonUtils.js'
 import { runLocalOcr } from './ocr.helper.js'
@@ -17,6 +22,7 @@ export async function runImagePipeline(params: {
   fileName: string
   mimeType: string
   preferredProvider?: AiProviderId
+  customConfig?: RuntimeAiConfig | null
   onProgress?: ProgressReporter
 }): Promise<PipelineExtractionResult> {
   params.onProgress?.('ocr', 35, 'Running vision & OCR text extraction on image...')
@@ -52,6 +58,7 @@ export async function runImagePipeline(params: {
       systemPrompt,
       prompt,
       preferredProvider: params.preferredProvider,
+      customConfig: params.customConfig,
     })
     provider = res.provider
     model = res.model
@@ -86,6 +93,7 @@ export async function runImagePipeline(params: {
           'Image filename: {fileName}\nExtracted OCR Text:\n{ocrText}\n\nReturn JSON with keys: summary, explanation, keyPoints (array), entities (array), tags (array).',
         variables: { fileName: params.fileName, ocrText },
         provider: params.preferredProvider,
+        customConfig: params.customConfig,
       })
       provider = synth.provider
       model = `${synth.model}+tesseract`

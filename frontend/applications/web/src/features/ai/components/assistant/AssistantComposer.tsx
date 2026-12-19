@@ -9,13 +9,14 @@ import {
   X,
 } from 'lucide-react'
 import { ThemeAvatar, ThemeButton } from '@packages/library'
+import type { UserAiModelConfig } from '../../../settings/types'
+import { AiModelSelectorPopover } from '../AiModelSelectorPopover'
 import { AssistantFileIcon } from './AssistantFileIcon'
 import {
   TOOL_PROMPTS,
   type AssistantBoundFile,
   type AssistantBoundUser,
   type AssistantMentionOption,
-  type AssistantModelChoice,
 } from './types'
 
 interface AssistantComposerProps {
@@ -42,8 +43,11 @@ interface AssistantComposerProps {
   onToggleToolsMenu: () => void
   onSelectMentionOption: (option: AssistantMentionOption) => void
   onSelectToolPrompt: (prompt: string) => void
-  modelChoice: AssistantModelChoice
-  onChangeModelChoice: (choice: AssistantModelChoice) => void
+  aiConfigs: UserAiModelConfig[]
+  activeAiConfig: UserAiModelConfig | null
+  isAiConfigsLoading?: boolean
+  onSelectAiConfig: (configId: string) => void
+  onManageAiModels: () => void
 }
 
 export const AssistantComposer: FC<AssistantComposerProps> = ({
@@ -70,8 +74,11 @@ export const AssistantComposer: FC<AssistantComposerProps> = ({
   onToggleToolsMenu,
   onSelectMentionOption,
   onSelectToolPrompt,
-  modelChoice,
-  onChangeModelChoice,
+  aiConfigs,
+  activeAiConfig,
+  isAiConfigsLoading = false,
+  onSelectAiConfig,
+  onManageAiModels,
 }) => {
   const hasAttachments = boundFiles.length > 0 || boundUsers.length > 0
 
@@ -318,19 +325,15 @@ export const AssistantComposer: FC<AssistantComposerProps> = ({
               </button>
             </div>
 
-            <select
-              aria-label="Select AI Model"
-              value={modelChoice}
-              onChange={(e) =>
-                onChangeModelChoice(e.target.value as AssistantModelChoice)
-              }
-              className="h-7 px-3 rounded-full border border-border/70 bg-muted/50 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-            >
-              <option value="auto">Auto (Free Multi-Model)</option>
-              <option value="groq">Groq GPT-OSS 120B (Live Free)</option>
-              <option value="gemini">Gemini 3.5 Flash (Live Free)</option>
-              <option value="openrouter">OpenRouter Nemotron (Live Free)</option>
-            </select>
+            <AiModelSelectorPopover
+              configs={aiConfigs}
+              activeConfig={activeAiConfig}
+              isLoading={isAiConfigsLoading}
+              onSelectConfig={onSelectAiConfig}
+              onManageModels={onManageAiModels}
+              side="top"
+              align="end"
+            />
           </div>
         </form>
 

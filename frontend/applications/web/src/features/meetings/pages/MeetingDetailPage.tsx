@@ -1,7 +1,6 @@
 import { useState, type FC } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  AlertTriangle,
   ArrowLeft,
   Calendar,
   Check,
@@ -22,6 +21,7 @@ import {
 import { useWorkspace } from '../../workspace/hooks/useWorkspace'
 import { useMeetingDetail } from '../hooks/useMeetings'
 import { appRoutes } from '../../../utils/routes'
+import { NotFoundPage } from '../../not-found/pages/NotFoundPage'
 
 export const MeetingDetailPage: FC = () => {
   const { meetingId } = useParams<{ meetingId: string }>()
@@ -62,23 +62,16 @@ export const MeetingDetailPage: FC = () => {
 
   if (isError || !meeting) {
     return (
-      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card space-y-4">
-        <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
-        <h2 className="text-base font-bold text-foreground">Meeting not found</h2>
-        <p className="text-xs text-muted-foreground max-w-md mx-auto">
-          {error instanceof Error
+      <NotFoundPage
+        resource="meeting"
+        description={
+          error instanceof Error
             ? error.message
-            : 'The requested meeting session does not exist.'}
-        </p>
-        <ThemeButton
-          variant="outline"
-          size="sm"
-          leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-          onClick={() => navigate('/meetings')}
-        >
-          Back to Meetings
-        </ThemeButton>
-      </div>
+            : 'The requested meeting session does not exist.'
+        }
+        backTo="/meetings"
+        backLabel="Back to Meetings"
+      />
     )
   }
 

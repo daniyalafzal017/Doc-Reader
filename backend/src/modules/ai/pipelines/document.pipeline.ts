@@ -1,6 +1,10 @@
 import mammoth from 'mammoth'
 import * as XLSX from 'xlsx'
-import { langChainTextCompletion, type AiProviderId } from '../../../config/ai.js'
+import {
+  langChainTextCompletion,
+  type AiProviderId,
+  type RuntimeAiConfig,
+} from '../../../config/ai.js'
 import type {
   AiPipelineType,
   ExtractedTable,
@@ -43,6 +47,7 @@ export async function runDocumentPipeline(params: {
   extension: string
   fileCategory: string
   preferredProvider?: AiProviderId
+  customConfig?: RuntimeAiConfig | null
   onProgress?: ProgressReporter
 }): Promise<PipelineExtractionResult> {
   params.onProgress?.('extracting', 35, 'Extracting text and structured tables from document...')
@@ -136,6 +141,7 @@ export async function runDocumentPipeline(params: {
       content: truncateText(extractedText, 35000),
     },
     provider: params.preferredProvider,
+    customConfig: params.customConfig,
     temperature: 0.2,
   })
 

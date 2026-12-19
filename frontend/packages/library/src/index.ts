@@ -45,6 +45,7 @@ export * from './components/ImageCropperModal'
 export * from './components/LoadMorePagination'
 export * from './components/ActionMenuPopover'
 export * from './components/SelectionActionBar'
+export * from './components/NotFoundState'
 
 // Reusable Confirmation Dialogs
 export * from './components/ConfirmationDialog'

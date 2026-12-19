@@ -35,6 +35,7 @@ import {
 } from '@packages/library'
 import { formatBytes } from '../../../types/models'
 import { useProfile } from '../hooks/useProfile'
+import { NotFoundPage } from '../../not-found/pages/NotFoundPage'
 
 export const ProfilePage: FC = () => {
   const {
@@ -192,13 +193,11 @@ export const ProfilePage: FC = () => {
 
   if (!profile) {
     return (
-      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card">
-        <User className="h-10 w-10 text-muted-foreground mx-auto mb-3 opacity-40" />
-        <h2 className="text-base font-bold text-foreground">Profile unavailable</h2>
-        <p className="text-xs text-muted-foreground mt-1">
-          Sign in again to view and update your profile details.
-        </p>
-      </div>
+      <NotFoundPage
+        resource="user"
+        title="Profile not found"
+        description="Unable to load your profile right now. Sign in again to view and update your profile details."
+      />
     )
   }
 

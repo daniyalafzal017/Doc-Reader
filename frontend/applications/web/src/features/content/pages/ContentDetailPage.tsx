@@ -1,7 +1,6 @@
 import { useState, type FC, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  AlertTriangle,
   ArrowLeft,
   Calendar,
   Check,
@@ -42,6 +41,7 @@ import { contentService } from '../services/contentService'
 import { DocumentAiInsightsPanel } from '../../ai/components/DocumentAiInsightsPanel'
 import { useDocumentAiAnalysis } from '../../ai/hooks/useDocumentAi'
 import { getMediaProcessingLabels } from '../../ai/utils/processingLabels'
+import { NotFoundPage } from '../../not-found/pages/NotFoundPage'
 import { appRoutes } from '../../../utils/routes'
 
 export const ContentDetailPage: FC = () => {
@@ -223,42 +223,20 @@ export const ContentDetailPage: FC = () => {
 
   if (isError || !file) {
     return (
-      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card space-y-4">
-        <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
-        <h2 className="text-base font-bold text-foreground">
-          Content not accessible
-        </h2>
-        <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
-          {error instanceof Error
+      <NotFoundPage
+        resource="content"
+        description={
+          error instanceof Error
             ? error.message
-            : 'This file was removed or you do not have folder access.'}
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {workspaceId && (
-            <ThemeButton
-              variant="outline"
-              size="sm"
-              leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-              onClick={() =>
-                navigate(
-                  appRoutes.workspaceOverview(
-                    workspace || file?.workspaceRef || workspaceId || ''
-                  )
-                )
-              }
-            >
-              Back to Workspace
-            </ThemeButton>
-          )}
-          <ThemeButton
-            variant="primary"
-            size="sm"
-            onClick={() => navigate('/')}
-          >
-            Go Home
-          </ThemeButton>
-        </div>
-      </div>
+            : 'This file was removed or you do not have folder access.'
+        }
+        backTo={
+          workspaceId
+            ? appRoutes.workspaceOverview(workspace || file?.workspaceRef || workspaceId)
+            : undefined
+        }
+        backLabel={workspaceId ? 'Back to Workspace' : 'Go Back'}
+      />
     )
   }
 

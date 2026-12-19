@@ -1,3 +1,4 @@
+import { getProviderPresetsList } from '../../config/ai.js'
 import { cache } from '../../config/redis.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
 import {
@@ -5,6 +6,7 @@ import {
   assertWorkspaceMember,
   requireUserId,
 } from '../../shared/auth/accessControl.js'
+import { AiConfigModel } from './aiConfig.model.js'
 import { SettingsModel } from './settings.model.js'
 import type { UpdateWorkspaceSettingsInput } from './settings.types.js'
 
@@ -34,14 +36,12 @@ export const SettingsService = {
     return updated
   },
 
-  getAiModels() {
+  async getAiModels(userId?: string) {
+    const configs = userId ? await AiConfigModel.listByUser(userId) : []
     return {
-      models: [
-        'gemini-3-flash',
-        'claude-sonnet-4-6',
-        'gpt-5-mini',
-        'llama-3.3-70b-versatile',
-      ],
+      models: configs.map((c) => c.modelName),
+      configs,
+      presets: getProviderPresetsList(),
     }
   },
 }

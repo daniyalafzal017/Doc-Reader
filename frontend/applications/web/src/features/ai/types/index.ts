@@ -113,6 +113,7 @@ export interface RagQueryPayload {
   workspaceId?: string
   topK?: number
   provider?: AiProviderId
+  aiConfigId?: string
   history?: Array<{ role: 'user' | 'assistant'; content: string }>
 }
 

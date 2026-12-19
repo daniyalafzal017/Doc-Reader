@@ -9,6 +9,7 @@ import {
   transcribeAudio,
   visionCompletion,
   type AiProviderId,
+  type RuntimeAiConfig,
 } from '../../../config/ai.js'
 import type {
   FrameInsight,
@@ -65,6 +66,7 @@ export async function runVideoOrAudioPipeline(params: {
   mimeType: string
   isAudioOnly: boolean
   preferredProvider?: AiProviderId
+  customConfig?: RuntimeAiConfig | null
   onProgress?: ProgressReporter
 }): Promise<PipelineExtractionResult> {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'intellidocs-media-'))
@@ -88,6 +90,7 @@ export async function runVideoOrAudioPipeline(params: {
         try {
           const tRes = await transcribeAudio({
             buffer: params.buffer,
+            customConfig: params.customConfig,
             filename: params.fileName,
             mimeType: params.mimeType || 'audio/mpeg',
           })
@@ -129,6 +132,7 @@ export async function runVideoOrAudioPipeline(params: {
             buffer: audioBuffer,
             filename: 'extracted-audio.mp3',
             mimeType: 'audio/mpeg',
+            customConfig: params.customConfig,
           })
           transcript = tRes.transcript
           transcribeProvider = tRes.provider
@@ -193,6 +197,7 @@ export async function runVideoOrAudioPipeline(params: {
                 label,
               })),
               preferredProvider: params.preferredProvider,
+              customConfig: params.customConfig,
               systemPrompt:
                 'You analyze sequential video keyframes. Return ONLY valid JSON.',
               prompt: [
@@ -266,6 +271,7 @@ export async function runVideoOrAudioPipeline(params: {
       .join('\n')
 
     const llmRes = await langChainTextCompletion({
+      customConfig: params.customConfig,
       systemTemplate:
         'You synthesize transcripts and visual frame observations into a clear video/audio summary. Return ONLY valid JSON.',
       userTemplate: [

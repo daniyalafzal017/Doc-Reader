@@ -1,7 +1,6 @@
 import { useState, type FC } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -28,6 +27,7 @@ import {
 import { useAuthStore } from '../../../store/useAuthStore'
 import { formatBytes } from '../../../types/models'
 import { appRoutes } from '../../../utils/routes'
+import { NotFoundPage } from '../../not-found/pages/NotFoundPage'
 import { useUserDetail } from '../hooks/useUsersFeature'
 
 export const UserDetailPage: FC = () => {
@@ -57,23 +57,16 @@ export const UserDetailPage: FC = () => {
 
   if (isError || !profile) {
     return (
-      <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card space-y-4">
-        <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
-        <h2 className="text-base font-bold text-foreground">User not found</h2>
-        <p className="text-xs text-muted-foreground max-w-md mx-auto">
-          {error instanceof Error
+      <NotFoundPage
+        resource="user"
+        description={
+          error instanceof Error
             ? error.message
-            : 'This user account could not be located.'}
-        </p>
-        <ThemeButton
-          variant="outline"
-          size="sm"
-          leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-          onClick={() => navigate('/users')}
-        >
-          Back to People Directory
-        </ThemeButton>
-      </div>
+            : 'This user account could not be located.'
+        }
+        backTo="/users"
+        backLabel="People Directory"
+      />
     )
   }
 

@@ -17,6 +17,7 @@ import { API_ENDPOINTS } from './api/endpoints'
 import { appRoutes } from './utils/routes'
 import type { UserAccount } from './types/models'
 import { AppLayout } from './components/layout/AppLayout'
+import { AppErrorBoundary } from './components/common/AppErrorBoundary'
 import { LoginPage } from './features/login/pages/LoginPage'
 import { AdminDashboardPage } from './features/admin/pages/AdminDashboardPage'
 import { WorkspacePage } from './features/workspace/pages/WorkspacePage'
@@ -32,6 +33,7 @@ import { MeetingsPage } from './features/meetings/pages/MeetingsPage'
 import { MeetingDetailPage } from './features/meetings/pages/MeetingDetailPage'
 import { ManageWorkspacesPage } from './features/manage-workspaces/pages/ManageWorkspacesPage'
 import { ManageWorkspaceDetailPage } from './features/manage-workspaces/pages/ManageWorkspaceDetailPage'
+import { NotFoundPage } from './features/not-found/pages/NotFoundPage'
 import { useWorkspace, useWorkspaces } from './features/workspace/hooks/useWorkspace'
 
 function LoadingScreen() {
@@ -125,7 +127,13 @@ function WorkspaceDefaultRedirect() {
   }
 
   if (!workspace) {
-    return <Navigate to="/manage-workspaces" replace />
+    return (
+      <NotFoundPage
+        resource="workspace"
+        backTo="/manage-workspaces"
+        backLabel="Manage Workspaces"
+      />
+    )
   }
 
   if (workspace.defaultFolderRef || workspace.defaultFolderId) {
@@ -181,6 +189,7 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <div className="h-screen w-full overflow-hidden bg-background text-foreground transition-colors duration-300">
         <BrowserRouter>
+          <AppErrorBoundary>
           <Routes>
             <Route
               path="/login"
@@ -247,10 +256,22 @@ export function App() {
                 path="manage-workspaces/:workspaceId"
                 element={<ManageWorkspaceDetailPage />}
               />
-              <Route path="*" element={<HomeIndexRedirect />} />
+              <Route path="*" element={<NotFoundPage resource="page" />} />
             </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route
+              path="*"
+              element={
+                <NotFoundPage
+                  resource="page"
+                  fullScreen
+                  primaryTo="/login"
+                  primaryLabel="Go to Login"
+                  showGoBack={false}
+                />
+              }
+            />
           </Routes>
+          </AppErrorBoundary>
         </BrowserRouter>
       </div>
     </QueryClientProvider>

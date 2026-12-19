@@ -154,6 +154,11 @@ export const AiController = {
         forwarded.provider,
         rawBody.provider
       ) as RagQueryInput['provider'],
+      aiConfigId: pickString(
+        nestedData.aiConfigId,
+        forwarded.aiConfigId,
+        rawBody.aiConfigId
+      ),
       persist:
         typeof nestedData.persist === 'boolean'
           ? nestedData.persist

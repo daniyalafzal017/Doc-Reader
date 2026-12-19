@@ -4,6 +4,7 @@ import {
   pdfMultimodalCompletion,
   visionCompletion,
   type AiProviderId,
+  type RuntimeAiConfig,
 } from '../../../config/ai.js'
 import { env } from '../../../config/environment.js'
 import type {
@@ -124,6 +125,7 @@ export async function runPdfPipeline(params: {
   buffer: Buffer
   fileName: string
   preferredProvider?: AiProviderId
+  customConfig?: RuntimeAiConfig | null
   onProgress?: ProgressReporter
 }): Promise<PipelineExtractionResult> {
   params.onProgress?.('extracting', 30, 'Inspecting PDF text layer & page structure...')
@@ -149,12 +151,14 @@ export async function runPdfPipeline(params: {
     let ocrText = ''
 
     const canUseNativeGeminiPdf =
-      Boolean(env.geminiApiKey) && params.buffer.byteLength <= 18 * 1024 * 1024
+      (params.customConfig?.provider === 'gemini' || Boolean(env.geminiApiKey)) &&
+      params.buffer.byteLength <= 18 * 1024 * 1024
 
     if (canUseNativeGeminiPdf) {
       try {
         const res = await pdfMultimodalCompletion({
           pdfBase64: params.buffer.toString('base64'),
+          customConfig: params.customConfig,
           systemPrompt:
             'You are an expert OCR and document analysis AI. Return ONLY valid JSON.',
           prompt: [
@@ -197,6 +201,7 @@ export async function runPdfPipeline(params: {
               label: `Page ${i + 1}`,
             })),
             preferredProvider: params.preferredProvider,
+            customConfig: params.customConfig,
             systemPrompt:
               'You perform multi-page PDF OCR and structured summarization. Return ONLY valid JSON.',
             prompt:
@@ -227,6 +232,7 @@ export async function runPdfPipeline(params: {
                 ocrText: truncateText(ocrText, 25000),
               },
               provider: params.preferredProvider,
+              customConfig: params.customConfig,
             })
             provider = synth.provider
             model = `${synth.model}+tesseract`
@@ -276,6 +282,7 @@ export async function runPdfPipeline(params: {
     `Extracting headings, tables, and summary across ${pageCount} PDF page(s)...`
   )
   const llmRes = await langChainTextCompletion({
+    customConfig: params.customConfig,
     systemTemplate:
       'You are a precision document extraction engine for PDF files. Return ONLY valid JSON with no extra text.',
     userTemplate: [
