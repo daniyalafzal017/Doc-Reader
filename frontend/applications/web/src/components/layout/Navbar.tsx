@@ -34,6 +34,7 @@ import { folderService } from '../../features/folders/services/folderService'
 import { contentService } from '../../features/content/services/contentService'
 import { NotificationBell } from '../../features/notifications/components/NotificationBell'
 import { WorkspaceEmblem } from '../../features/workspace/components/WorkspaceEmblem'
+import { AgenticDrawer } from '../../features/agent/components/AgenticDrawer'
 import { queryKeys } from '../../config/queryKeys'
 import { appRoutes, matchesRef } from '../../utils/routes'
 import {
@@ -504,6 +505,16 @@ export const Navbar: FC<NavbarProps> = ({
           </DialogContent>
         </Dialog.Portal>
       </Dialog.Root>
+      <AgenticDrawer
+        context={{
+          workspaceId: currentWorkspace?.id ?? null,
+          workspaceName: currentWorkspace?.name ?? null,
+          folderId: routeFolderId ? (currentFolder?.id ?? null) : null,
+          folderName: routeFolderId ? (currentFolder?.name ?? null) : null,
+          fileId: routeFileId ? (currentContentFile?.id ?? null) : null,
+          fileName: routeFileId ? (currentContentFile?.name ?? null) : null,
+        }}
+      />
     </header>
   )
 }

@@ -21,6 +21,7 @@ import { foldersRouter } from './modules/folders/folder.routes.js'
 import { filesRouter } from './modules/files/file.routes.js'
 import { storageRouter } from './modules/storage/storage.routes.js'
 import { aiRouter } from './modules/ai/ai.routes.js'
+import { agentRouter } from './modules/agent/agent.routes.js'
 import { meetingsRouter } from './modules/meetings/meeting.routes.js'
 import { trashRouter } from './modules/trash/trash.routes.js'
 import { settingsRouter } from './modules/settings/settings.routes.js'
@@ -108,6 +109,7 @@ export function createApp() {
   app.use('/api/files', filesRouter)
   app.use('/api/storage', storageRouter)
   app.use('/api/ai', aiRateLimiter, aiRouter)
+  app.use('/api/agent', aiRateLimiter, agentRouter)
   app.use('/api/meetings', meetingsRouter)
   app.use('/api/trash', trashRouter)
   app.use('/api/settings', settingsRouter)

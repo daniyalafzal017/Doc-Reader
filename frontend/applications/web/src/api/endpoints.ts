@@ -149,6 +149,12 @@ export const API_ENDPOINTS = {
     DELETE_CHAT: (sessionId: string) => `/api/ai/chats/${sessionId}`,
   },
 
+  AGENT: {
+    TOOLS: '/api/agent/tools',
+    CHAT: '/api/agent/chat',
+    CHAT_STREAM: '/api/agent/chat/stream',
+  },
+
   HEALTH: {
     SERVICES: '/api/health/services',
   },

@@ -14,6 +14,9 @@ interface UIState {
   isSidebarCollapsed: boolean
   toggleSidebar: () => void
   setSidebarCollapsed: (collapsed: boolean) => void
+  isAgentDrawerOpen: boolean
+  toggleAgentDrawer: () => void
+  setAgentDrawerOpen: (open: boolean) => void
   notice: UINotice | null
   showNotice: (message: string, type?: UINotice['type']) => void
   clearNotice: () => void
@@ -49,7 +52,12 @@ const getInitialSidebarState = (): boolean => {
 export const useUIStore = create<UIState>((set) => ({
   theme: getInitialTheme(),
   isSidebarCollapsed: getInitialSidebarState(),
+  isAgentDrawerOpen: false,
   notice: null,
+
+  toggleAgentDrawer: () =>
+    set((state) => ({ isAgentDrawerOpen: !state.isAgentDrawerOpen })),
+  setAgentDrawerOpen: (open: boolean) => set({ isAgentDrawerOpen: open }),
 
   showNotice: (message, type = 'info') => set({ notice: { message, type } }),
   clearNotice: () => set({ notice: null }),
