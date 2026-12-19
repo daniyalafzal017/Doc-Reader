@@ -80,13 +80,9 @@ export const AiService = {
       uid,
       input.aiConfigId
     )
-    if (!customConfig) {
-      throw new HttpError(
-        400,
-        'No AI model configured. Please add your free or paid API key and model in Settings → AI & Models.'
-      )
-    }
-    const chosenProvider = customConfig.provider
+    AiConfigService.assertModelAvailable(customConfig)
+    const chosenProvider = customConfig?.provider || input.provider || 'builtin'
+    const usageConfigId = customConfig?.id || 'builtin'
     const start = Date.now()
 
     try {
@@ -104,6 +100,7 @@ export const AiService = {
         model: result.model,
         promptTokens: result.usage?.promptTokens,
         completionTokens: result.usage?.completionTokens,
+        configId: usageConfigId,
         latencyMs: result.latencyMs,
         status: 'ok',
       })
@@ -118,6 +115,7 @@ export const AiService = {
         workspaceId: input.workspaceId || '',
         provider: chosenProvider,
         model: input.model || 'default',
+        configId: usageConfigId,
         latencyMs,
         status: 'error',
         errorMessage: message,

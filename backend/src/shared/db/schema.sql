@@ -280,3 +280,9 @@ CREATE TABLE IF NOT EXISTS user_ai_models (
 
 CREATE INDEX IF NOT EXISTS idx_user_ai_models_user
   ON user_ai_models(user_id, is_active DESC, created_at DESC);
+
+-- Per-user token usage tracking (built-in + BYOK models)
+ALTER TABLE ai_usage_logs ADD COLUMN IF NOT EXISTS config_id TEXT;
+ALTER TABLE ai_usage_logs ADD COLUMN IF NOT EXISTS is_estimated BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_ai_usage_user_created
+  ON ai_usage_logs(user_id, created_at DESC);

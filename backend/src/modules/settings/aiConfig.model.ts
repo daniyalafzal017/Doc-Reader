@@ -179,11 +179,15 @@ export const AiConfigModel = {
     return res.rows[0] ? toUserAiModelDto(res.rows[0]) : null
   },
 
-  async delete(id: string, userId: string): Promise<boolean> {
+  async deactivateAll(userId: string): Promise<void> {
+    await query(`UPDATE user_ai_models SET is_active = FALSE WHERE user_id = $1`, [userId])
+  },
+
+  async delete(id: string, userId: string, promoteNext = true): Promise<boolean> {
     const existing = await this.findByIdForUser(id, userId)
     if (!existing) return false
     await query(`DELETE FROM user_ai_models WHERE id = $1 AND user_id = $2`, [id, userId])
-    if (existing.is_active) {
+    if (existing.is_active && promoteNext) {
       await query(
         `UPDATE user_ai_models
          SET is_active = TRUE, updated_at = NOW()

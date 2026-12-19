@@ -11,12 +11,15 @@ export const AiModel = {
     latencyMs: number
     status: 'ok' | 'error'
     errorMessage?: string
+    configId?: string | null
+    estimated?: boolean
   }): Promise<void> {
     await query(
       `INSERT INTO ai_usage_logs (
-         user_id, workspace_id, provider, model, prompt_tokens, completion_tokens, latency_ms, status, error_message
+         user_id, workspace_id, provider, model, prompt_tokens, completion_tokens, latency_ms, status, error_message,
+         config_id, is_estimated
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [
         input.userId,
         input.workspaceId,
@@ -27,6 +30,8 @@ export const AiModel = {
         input.latencyMs,
         input.status,
         input.errorMessage ?? null,
+        input.configId ?? null,
+        input.estimated === true,
       ]
     )
   },

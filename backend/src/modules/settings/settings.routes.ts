@@ -21,6 +21,10 @@ settingsRouter.put(
 )
 settingsRouter.get('/ai-models', SettingsController.aiModels)
 
+// Per-user token usage + provider quota (separate endpoints so slow provider calls never block usage)
+settingsRouter.get('/ai-usage', SettingsController.aiUsage)
+settingsRouter.get('/ai-usage/quota', SettingsController.aiQuota)
+
 // User-managed AI Model & API Key CRUD (BYOK free / paid models)
 settingsRouter.get('/ai-configs', SettingsController.listAiConfigs)
 settingsRouter.post(

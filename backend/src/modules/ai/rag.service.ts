@@ -5,6 +5,7 @@ import {
   chatCompletion,
   chatCompletionStream,
   embedTexts,
+  estimateTokens,
   type AiProviderId,
   type RuntimeAiConfig,
 } from '../../config/ai.js'
@@ -514,12 +515,7 @@ export const RagService = {
       userId,
       input.aiConfigId
     )
-    if (!customConfig) {
-      throw new HttpError(
-        400,
-        'No AI model configured. Please add your free or paid API key and model in Settings → AI & Models.'
-      )
-    }
+    AiConfigService.assertModelAvailable(customConfig)
     const completion = await chatCompletion({
       customConfig,
       provider: input.provider as AiProviderId | undefined,
@@ -539,6 +535,7 @@ export const RagService = {
       model: usedModel,
       promptTokens: usageMetrics?.promptTokens,
       completionTokens: usageMetrics?.completionTokens,
+      configId: customConfig?.id || 'builtin',
       latencyMs,
       status: 'ok',
     }).catch(() => {})
@@ -622,12 +619,7 @@ export const RagService = {
       userId,
       input.aiConfigId
     )
-    if (!customConfig) {
-      throw new HttpError(
-        400,
-        'No AI model configured. Please add your free or paid API key and model in Settings → AI & Models.'
-      )
-    }
+    AiConfigService.assertModelAvailable(customConfig)
 
     // Start citation enrichment in parallel while tokens stream!
     const citationsPromise = enrichCitations(ctx.hits).catch(() => [] as RagCitation[])
@@ -658,11 +650,20 @@ export const RagService = {
     const latencyMs = Date.now() - start
     const citations = await citationsPromise
 
+    const estPromptTokens = estimateTokens(
+      ctx.messages.map((m) => m.content).join('\n')
+    )
+    const estCompletionTokens = estimateTokens(trimmedAnswer)
+
     await AiModel.logUsage({
       userId,
       workspaceId: ctx.workspaceId,
       provider: usedProvider,
       model: usedModel,
+      promptTokens: estPromptTokens,
+      completionTokens: estCompletionTokens,
+      estimated: true,
+      configId: customConfig?.id || 'builtin',
       latencyMs,
       status: 'ok',
       ...(callbacks.signal?.aborted ? { errorMessage: 'Stream stopped by user' } : {}),

@@ -516,6 +516,34 @@ export function getConfiguredFreeProviders(preferred?: AiProviderId): AiProvider
   return available
 }
 
+export const BUILTIN_AI_CONFIG_ID = 'builtin'
+
+/** True when the server has at least one built-in (env-configured) AI provider. */
+export function isBuiltinAiAvailable(): boolean {
+  return getConfiguredFreeProviders().length > 0
+}
+
+export function getBuiltinAiInfo(): {
+  providers: AiProviderId[]
+  primaryProvider: AiProviderId
+  primaryModel: string
+} {
+  const providers = getConfiguredFreeProviders()
+  const primary = providers[0] || 'groq'
+  const models: Record<AiProviderId, string> = {
+    neon: 'gemini-3-flash',
+    groq: FREE_PROVIDER_MODELS.groq.text,
+    gemini: FREE_PROVIDER_MODELS.gemini.text,
+    openrouter: FREE_PROVIDER_MODELS.openrouter.text,
+  }
+  return { providers, primaryProvider: primary, primaryModel: models[primary] }
+}
+
+/** Rough token estimate (~4 chars/token) used when a provider does not report usage (streaming). */
+export function estimateTokens(text: string): number {
+  return Math.max(0, Math.ceil((text || '').length / 4))
+}
+
 async function runGeminiText(params: {
   model?: string
   apiKey?: string

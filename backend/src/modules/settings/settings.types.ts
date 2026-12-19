@@ -49,6 +49,10 @@ export interface UserAiModelDto {
   lastTestStatus: 'ok' | 'error' | null
   createdAt: string
   updatedAt: string
+  /** True for the platform-provided default model (not user-owned, no API key). */
+  isBuiltin?: boolean
+  /** Providers the built-in model auto-routes across (built-in entry only). */
+  builtinProviders?: string[]
 }
 
 export interface CreateAiConfigInput {

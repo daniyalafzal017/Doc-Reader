@@ -165,35 +165,48 @@ export const AiModelConfigsSection: FC = () => {
     }
   }
 
-  const buildRowActions = (cfg: UserAiModelConfig): ActionMenuItem[] => [
-    {
-      id: 'activate',
-      label: 'Set as Active',
-      icon: <Sparkles className="h-3.5 w-3.5 text-primary" />,
-      hidden: cfg.isActive,
-      onClick: () => void handleActivate(cfg),
-    },
-    {
-      id: 'test',
-      label: 'Test Connection',
-      icon: <PlugZap className="h-3.5 w-3.5" />,
-      onClick: () => void handleTestExisting(cfg),
-    },
-    {
-      id: 'edit',
-      label: 'Edit Configuration',
-      icon: <Pencil className="h-3.5 w-3.5" />,
-      onClick: () => handleOpenEdit(cfg),
-    },
-    {
-      id: 'delete',
-      label: 'Delete Model',
-      icon: <Trash2 className="h-3.5 w-3.5" />,
-      destructive: true,
-      separatorBefore: true,
-      onClick: () => setDeleteTarget(cfg),
-    },
-  ]
+  const buildRowActions = (cfg: UserAiModelConfig): ActionMenuItem[] => {
+    if (cfg.isBuiltin) {
+      return [
+        {
+          id: 'activate',
+          label: 'Use Built-in AI',
+          icon: <Sparkles className="h-3.5 w-3.5 text-primary" />,
+          hidden: cfg.isActive,
+          onClick: () => void handleActivate(cfg),
+        },
+      ]
+    }
+    return [
+      {
+        id: 'activate',
+        label: 'Set as Active',
+        icon: <Sparkles className="h-3.5 w-3.5 text-primary" />,
+        hidden: cfg.isActive,
+        onClick: () => void handleActivate(cfg),
+      },
+      {
+        id: 'test',
+        label: 'Test Connection',
+        icon: <PlugZap className="h-3.5 w-3.5" />,
+        onClick: () => void handleTestExisting(cfg),
+      },
+      {
+        id: 'edit',
+        label: 'Edit Configuration',
+        icon: <Pencil className="h-3.5 w-3.5" />,
+        onClick: () => handleOpenEdit(cfg),
+      },
+      {
+        id: 'delete',
+        label: 'Delete Model',
+        icon: <Trash2 className="h-3.5 w-3.5" />,
+        destructive: true,
+        separatorBefore: true,
+        onClick: () => setDeleteTarget(cfg),
+      },
+    ]
+  }
 
   return (
     <div className="space-y-4">
@@ -208,7 +221,7 @@ export const AiModelConfigsSection: FC = () => {
               Your AI Models & API Keys
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Add any free or paid model with your own encrypted API key. Switch anytime.
+              Use the built-in AI by default, or add your own free or paid model with an encrypted API key. Switch anytime.
             </p>
           </div>
         </div>
@@ -405,7 +418,11 @@ export const AiModelConfigsSection: FC = () => {
                       : 'border-border bg-muted/60 text-muted-foreground group-hover:text-foreground'
                   )}
                 >
-                  {renderProviderIcon(cfg.provider, 'h-4.5 w-4.5')}
+                  {cfg.isBuiltin ? (
+                    <Sparkles className="h-4.5 w-4.5" />
+                  ) : (
+                    renderProviderIcon(cfg.provider, 'h-4.5 w-4.5')
+                  )}
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-1.5">
@@ -423,6 +440,11 @@ export const AiModelConfigsSection: FC = () => {
                     >
                       {cfg.tier}
                     </span>
+                    {cfg.isBuiltin && (
+                      <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase border border-border bg-muted/60 text-muted-foreground shrink-0">
+                        Default
+                      </span>
+                    )}
                     {cfg.supportsVision && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0">
                         <Eye className="h-2.5 w-2.5" />
@@ -449,16 +471,35 @@ export const AiModelConfigsSection: FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground">
-                    <span className="font-semibold text-foreground/80">
-                      {getProviderLabel(cfg.provider)}
-                    </span>
-                    <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/60 px-2 py-0.5 font-mono text-[10px] text-foreground/90 max-w-full truncate">
-                      {cfg.modelName}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-mono text-[10px]">
-                      <KeyRound className="h-2.5 w-2.5 shrink-0" />
-                      {cfg.apiKeyHint}
-                    </span>
+                    {cfg.isBuiltin ? (
+                      <>
+                        <span className="font-semibold text-foreground/80">
+                          Auto-routed free models
+                        </span>
+                        {(cfg.builtinProviders || []).map((p) => (
+                          <span
+                            key={p}
+                            className="inline-flex items-center rounded-md border border-border/70 bg-muted/60 px-2 py-0.5 font-mono text-[10px] text-foreground/90 capitalize"
+                          >
+                            {p}
+                          </span>
+                        ))}
+                        <span className="text-[10px]">No API key needed</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-foreground/80">
+                          {getProviderLabel(cfg.provider)}
+                        </span>
+                        <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/60 px-2 py-0.5 font-mono text-[10px] text-foreground/90 max-w-full truncate">
+                          {cfg.modelName}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono text-[10px]">
+                          <KeyRound className="h-2.5 w-2.5 shrink-0" />
+                          {cfg.apiKeyHint}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -483,24 +524,28 @@ export const AiModelConfigsSection: FC = () => {
                   </ThemeButton>
                 )}
 
-                <ThemeButton
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-8 px-2.5 text-xs"
-                  isLoading={testingId === cfg.id}
-                  loadingText="Testing"
-                  leftIcon={<PlugZap className="h-3.5 w-3.5" />}
-                  onClick={() => void handleTestExisting(cfg)}
-                >
-                  Test
-                </ThemeButton>
+                {!cfg.isBuiltin && (
+                  <ThemeButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 px-2.5 text-xs"
+                    isLoading={testingId === cfg.id}
+                    loadingText="Testing"
+                    leftIcon={<PlugZap className="h-3.5 w-3.5" />}
+                    onClick={() => void handleTestExisting(cfg)}
+                  >
+                    Test
+                  </ThemeButton>
+                )}
 
-                <ActionMenuPopover
-                  items={buildRowActions(cfg)}
-                  size="sm"
-                  ariaLabel={`Actions for ${cfg.name}`}
-                />
+                {!(cfg.isBuiltin && cfg.isActive) && (
+                  <ActionMenuPopover
+                    items={buildRowActions(cfg)}
+                    size="sm"
+                    ariaLabel={`Actions for ${cfg.name}`}
+                  />
+                )}
               </div>
             </div>
           ))}

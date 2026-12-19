@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express'
 import { SettingsService } from './settings.service.js'
 import { AiConfigService } from './aiConfig.service.js'
+import { AiUsageService } from './aiUsage.service.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
 import type {
   CreateAiConfigInput,
@@ -65,5 +66,13 @@ export const SettingsController = {
 
   testAiConfig: asyncHandler(async (req: Request, res: Response) => {
     res.json(await AiConfigService.testConfig(req.user?.id, req.body as TestAiConfigInput))
+  }),
+
+  aiUsage: asyncHandler(async (req: Request, res: Response) => {
+    res.json(await AiUsageService.getSummary(req.user?.id, req.query.days))
+  }),
+
+  aiQuota: asyncHandler(async (req: Request, res: Response) => {
+    res.json({ quotas: await AiUsageService.getQuotas(req.user?.id) })
   }),
 }

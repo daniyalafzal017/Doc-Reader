@@ -22,6 +22,7 @@ import {
 } from '@packages/library'
 import { useSettings } from '../hooks/useSettings'
 import { AiModelConfigsSection } from '../components/AiModelConfigsSection'
+import { AiUsageSection } from '../components/AiUsageSection'
 import {
   useWorkspace,
   useWorkspaceMembers,
@@ -219,6 +220,8 @@ export const SettingsPage: FC = () => {
       {activeTab === 'ai' && (
         <div className="space-y-6">
           <AiModelConfigsSection />
+
+          <AiUsageSection />
 
           <form
             onSubmit={handleSave}

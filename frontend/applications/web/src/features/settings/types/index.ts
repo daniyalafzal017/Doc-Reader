@@ -53,10 +53,60 @@ export interface UserAiModelConfig {
   lastTestStatus: 'ok' | 'error' | null
   createdAt: string
   updatedAt: string
+  /** Platform-provided default model (id `builtin`): no API key, cannot be edited or deleted. */
+  isBuiltin?: boolean
+  builtinProviders?: string[]
 }
 
-export interface AiConfigsListResponse {
-  configs: UserAiModelConfig[]
+export interface AiUsageTotals {
+  requests: number
+  failedRequests: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  estimatedTokens: number
+}
+
+export interface AiUsageByModel {
+  configId: string
+  configName: string
+  provider: string
+  model: string
+  isBuiltin: boolean
+  requests: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  lastUsedAt: string | null
+}
+
+export interface AiUsageDaily {
+  date: string
+  requests: number
+  totalTokens: number
+}
+
+export interface AiUsageSummary {
+  rangeDays: number
+  totals: AiUsageTotals
+  byModel: AiUsageByModel[]
+  daily: AiUsageDaily[]
+}
+
+export interface AiQuotaInfo {
+  configId: string
+  configName: string
+  provider: string
+  status: 'live' | 'unsupported' | 'error'
+  limit: number | null
+  used: number | null
+  remaining: number | null
+  unit: 'credits' | 'tokens' | null
+  note: string
+  dashboardUrl?: string
+}
+
+export interface AiConfigsListResponse {  configs: UserAiModelConfig[]
   activeConfigId: string | null
   presets: AiProviderPreset[]
 }

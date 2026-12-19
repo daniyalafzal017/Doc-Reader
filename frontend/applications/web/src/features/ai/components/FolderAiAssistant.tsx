@@ -403,6 +403,8 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
         void queryClient.invalidateQueries({
           queryKey: queryKeys.ai.chats(folderIdRef.current, userIdRef.current),
         })
+        // Token usage in Settings changes after every answer
+        void queryClient.invalidateQueries({ queryKey: ['settings', 'ai-usage'] })
       }
     },
     onError: (err) => {

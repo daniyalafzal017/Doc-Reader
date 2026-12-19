@@ -129,6 +129,8 @@ export const API_ENDPOINTS = {
     AI_CONFIG_ACTIVATE: (configId: string) =>
       `/api/settings/ai-configs/${configId}/activate`,
     AI_CONFIG_TEST: '/api/settings/ai-configs/test',
+    AI_USAGE: '/api/settings/ai-usage',
+    AI_USAGE_QUOTA: '/api/settings/ai-usage/quota',
   },
 
   ADMIN: {

@@ -1,4 +1,4 @@
-import { type AiProviderId } from '../../config/ai.js'
+import { estimateTokens, type AiProviderId } from '../../config/ai.js'
 import { cache } from '../../config/redis.js'
 import { getObjectBuffer } from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
@@ -345,6 +345,12 @@ export const AiAnalysisService = {
           workspaceId: file.workspace_id,
           provider: result.provider,
           model: `${result.pipelineType}:${result.model}`,
+          promptTokens: estimateTokens(
+            result.extractedText || result.ocrText || result.transcript || ''
+          ),
+          completionTokens: estimateTokens(`${result.summary}\n${result.explanation}`),
+          estimated: true,
+          configId: customConfig?.id || 'builtin',
           latencyMs,
           status: 'ok',
         }).catch(() => {})

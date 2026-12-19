@@ -3,6 +3,8 @@ import { API_ENDPOINTS } from '../../../api/endpoints'
 import type {
   AiConfigsListResponse,
   AiProviderPreset,
+  AiQuotaInfo,
+  AiUsageSummary,
   CreateAiModelConfigPayload,
   TestAiModelPayload,
   TestAiModelResult,
@@ -86,6 +88,18 @@ export const settingsService = {
     return apiClient.post<TestAiModelResult, TestAiModelPayload>(
       API_ENDPOINTS.SETTINGS.AI_CONFIG_TEST ?? '/api/settings/ai-configs/test',
       payload
+    )
+  },
+
+  getAiUsage: async (days = 30): Promise<AiUsageSummary> => {
+    return apiClient.get<AiUsageSummary>(
+      `${API_ENDPOINTS.SETTINGS.AI_USAGE ?? '/api/settings/ai-usage'}?days=${days}`
+    )
+  },
+
+  getAiQuota: async (): Promise<{ quotas: AiQuotaInfo[] }> => {
+    return apiClient.get<{ quotas: AiQuotaInfo[] }>(
+      API_ENDPOINTS.SETTINGS.AI_USAGE_QUOTA ?? '/api/settings/ai-usage/quota'
     )
   },
 }

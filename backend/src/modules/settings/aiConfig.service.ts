@@ -1,5 +1,8 @@
 import {
+  BUILTIN_AI_CONFIG_ID,
+  getBuiltinAiInfo,
   getProviderPresetsList,
+  isBuiltinAiAvailable,
   PROVIDER_PRESETS,
   testCustomAiConfig,
   type AiModelTier,
@@ -33,15 +36,59 @@ function rowToRuntime(row: UserAiModelRow): RuntimeAiConfig {
   }
 }
 
+function buildBuiltinDto(userId: string, isActive: boolean): UserAiModelDto {
+  const info = getBuiltinAiInfo()
+  const provider: CustomAiProvider =
+    info.primaryProvider === 'neon' ? 'custom' : info.primaryProvider
+  const now = new Date().toISOString()
+  return {
+    id: BUILTIN_AI_CONFIG_ID,
+    userId,
+    name: 'IntelliDocs Built-in AI',
+    provider,
+    modelName: 'Auto (free models)',
+    apiKeyHint: 'Managed by IntelliDocs',
+    baseUrl: '',
+    tier: 'free',
+    supportsVision: true,
+    isActive,
+    lastTestedAt: null,
+    lastTestStatus: null,
+    createdAt: now,
+    updatedAt: now,
+    isBuiltin: true,
+    builtinProviders: info.providers,
+  }
+}
+
 export const AiConfigService = {
+  /**
+   * Built-in model is the default whenever the user has no active custom model.
+   * It is returned as a virtual entry (id `builtin`) so the UI treats it like any other model.
+   */
   async list(userId?: string) {
     const uid = requireUserId(userId)
-    const configs = await AiConfigModel.listByUser(uid)
-    const active = configs.find((c) => c.isActive) || null
+    const custom = await AiConfigModel.listByUser(uid)
+    const customActive = custom.find((c) => c.isActive) || null
+    const builtinAvailable = isBuiltinAiAvailable()
+    const builtin = builtinAvailable
+      ? buildBuiltinDto(uid, !customActive)
+      : null
+    const configs = builtin ? [builtin, ...custom] : custom
     return {
       configs,
-      activeConfigId: active?.id || null,
+      activeConfigId: customActive?.id || (builtin ? BUILTIN_AI_CONFIG_ID : null),
       presets: getProviderPresetsList(),
+    }
+  },
+
+  /** Throws a friendly 400 only when neither a user model nor a built-in model exists. */
+  assertModelAvailable(customConfig: RuntimeAiConfig | null | undefined) {
+    if (!customConfig && !isBuiltinAiAvailable()) {
+      throw new HttpError(
+        400,
+        'No AI model available. Please add your free or paid API key and model in Settings → AI & Models.'
+      )
     }
   },
 
@@ -70,7 +117,9 @@ export const AiConfigService = {
         input.supportsVision !== undefined
           ? input.supportsVision
           : preset.defaultSupportsVision,
-      isActive: input.isActive === true || existingCount === 0,
+      isActive:
+        input.isActive === true ||
+        (existingCount === 0 && !isBuiltinAiAvailable()),
     })
 
     await cache.delByPrefix(`aiconfig:${uid}:`)
@@ -116,6 +165,14 @@ export const AiConfigService = {
 
   async activate(id: string, userId: string | undefined): Promise<UserAiModelDto> {
     const uid = requireUserId(userId)
+    if (id === BUILTIN_AI_CONFIG_ID) {
+      if (!isBuiltinAiAvailable()) {
+        throw new HttpError(400, 'The built-in AI model is not available on this server.')
+      }
+      await AiConfigModel.deactivateAll(uid)
+      await cache.delByPrefix(`aiconfig:${uid}:`)
+      return buildBuiltinDto(uid, true)
+    }
     const updated = await AiConfigModel.activate(id, uid)
     if (!updated) throw new HttpError(404, 'AI model configuration not found')
     await cache.delByPrefix(`aiconfig:${uid}:`)
@@ -127,7 +184,7 @@ export const AiConfigService = {
     userId: string | undefined
   ): Promise<{ success: boolean; id: string }> {
     const uid = requireUserId(userId)
-    const deleted = await AiConfigModel.delete(id, uid)
+    const deleted = await AiConfigModel.delete(id, uid, !isBuiltinAiAvailable())
     if (!deleted) throw new HttpError(404, 'AI model configuration not found')
     await cache.delByPrefix(`aiconfig:${uid}:`)
     return { success: true, id }
@@ -190,6 +247,8 @@ export const AiConfigService = {
     configId?: string | null
   ): Promise<RuntimeAiConfig | null> {
     if (!userId) return null
+    // Built-in model selected explicitly (or nothing custom active) → env-routed free models
+    if (configId === BUILTIN_AI_CONFIG_ID) return null
     const row = configId
       ? await AiConfigModel.findByIdForUser(configId, userId)
       : await AiConfigModel.findActiveForUser(userId)

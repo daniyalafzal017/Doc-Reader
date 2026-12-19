@@ -51,6 +51,34 @@ export const useSettings = (workspaceId?: string) => {
   }
 }
 
+export const useAiUsage = (days = 30) => {
+  const { isAuthenticated, user } = useAuthStore()
+  const usageQuery = useQuery({
+    queryKey: [...queryKeys.settings.aiUsage(days), user?.id || 'anon'],
+    queryFn: () => settingsService.getAiUsage(days),
+    enabled: isAuthenticated,
+    staleTime: 30_000,
+  })
+  // Provider quota hits external APIs -> separate, lazier query so usage renders instantly
+  const quotaQuery = useQuery({
+    queryKey: [...queryKeys.settings.aiQuota(), user?.id || 'anon'],
+    queryFn: () => settingsService.getAiQuota(),
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+  })
+  return {
+    usage: usageQuery.data || null,
+    isLoading: usageQuery.isLoading,
+    isFetching: usageQuery.isFetching,
+    refetch: () => {
+      void usageQuery.refetch()
+      void quotaQuery.refetch()
+    },
+    quotas: quotaQuery.data?.quotas || [],
+    isQuotaLoading: quotaQuery.isLoading,
+  }
+}
+
 export const useAiModelConfigs = () => {
   const queryClient = useQueryClient()
   const { isAuthenticated } = useAuthStore()
