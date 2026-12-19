@@ -110,6 +110,17 @@ export const API_ENDPOINTS = {
     LIST: (workspaceId: string) => `/api/meetings?workspaceId=${workspaceId}`,
     DETAIL: (meetingId: string) => `/api/meetings/${meetingId}`,
     CREATE: '/api/meetings',
+    TOKEN: (meetingId: string) => `/api/meetings/${meetingId}/token`,
+    PARTICIPANTS: (meetingId: string) => `/api/meetings/${meetingId}/participants`,
+    ADD_PARTICIPANT_TO_WORKSPACE: (meetingId: string, userId: string) =>
+      `/api/meetings/${meetingId}/participants/${encodeURIComponent(userId)}/add-to-workspace`,
+    MUTE_PARTICIPANT: (meetingId: string, identity: string) =>
+      `/api/meetings/${meetingId}/participants/${encodeURIComponent(identity)}/mute`,
+    REMOVE_PARTICIPANT: (meetingId: string, identity: string) =>
+      `/api/meetings/${meetingId}/participants/${encodeURIComponent(identity)}`,
+    AUDIO_SUMMARY: (meetingId: string) => `/api/meetings/${meetingId}/audio-summary`,
+    REGENERATE_SUMMARY: (meetingId: string) => `/api/meetings/${meetingId}/summary`,
+    LEAVE: (meetingId: string) => `/api/meetings/${meetingId}/leave`,
     END: (meetingId: string) => `/api/meetings/${meetingId}/end`,
   },
 

@@ -21,6 +21,7 @@ const BODY_ID_FIELDS = new Set([
   'folderIds',
   'workspaceIds',
   'userIds',
+  'invitedUserIds',
   'userId',
   'sessionId',
   'itemId',

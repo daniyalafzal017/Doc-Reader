@@ -19,6 +19,7 @@
     "autoprefixer": "catalog:",
     "class-variance-authority": "catalog:",
     "clsx": "catalog:",
+    "livekit-client": "^2.26.3",
     "lucide-react": "catalog:",
     "postcss": "catalog:",
     "react": "catalog:",

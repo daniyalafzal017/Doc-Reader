@@ -111,4 +111,46 @@ export const meetingTools: AgentToolHandler[] = [
       }
     },
   },
+
+  {
+    name: 'invite_meeting_participants',
+    domain: 'meetings',
+    description:
+      'Invite one or more users by email or userId into a meeting and send them instant notifications.',
+    parameters: {
+      type: 'object',
+      properties: {
+        meetingId: { type: 'string', description: 'Target meeting ID.' },
+        emails: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'List of user emails to invite.',
+        },
+        userIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'List of user IDs to invite.',
+        },
+      },
+      required: ['meetingId'],
+    },
+    async execute(args, ctx) {
+      const meetingId = normalizeResourceId(args.meetingId)
+      if (!meetingId) throw new Error('meetingId is required.')
+      const emails = Array.isArray(args.emails) ? args.emails.map(String) : undefined
+      const userIds = Array.isArray(args.userIds) ? args.userIds.map(String) : undefined
+      const res = await MeetingService.inviteParticipants(
+        meetingId,
+        { emails, userIds },
+        ctx.userId,
+        ctx.userName
+      )
+      return {
+        success: true,
+        summary: `Invited ${res.invitedCount} participant(s) and sent meeting notifications.`,
+        data: { meetingId, invitedCount: res.invitedCount },
+        affectedDomains: ['meetings', 'notifications'],
+      }
+    },
+  },
 ]

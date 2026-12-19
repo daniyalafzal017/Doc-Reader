@@ -127,4 +127,19 @@ export const env = {
   groqApiKey: process.env.GROQ_API_KEY || '',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   openRouterApiKey: process.env.OPENROUTER_API_KEY || '',
+
+  // LiveKit Real-Time Audio/Video Meetings (Local dev + Production Cloud/Self-Hosted)
+  livekitUrl: (
+    process.env.LIVEKIT_URL ||
+    (isDevelopment ? 'ws://localhost:7880' : '')
+  ).replace(/\/+$/, ''),
+  livekitPublicUrl: (
+    process.env.LIVEKIT_PUBLIC_URL ||
+    process.env.LIVEKIT_URL ||
+    (isDevelopment ? 'ws://localhost:7880' : '')
+  ).replace(/\/+$/, ''),
+  livekitApiKey:
+    process.env.LIVEKIT_API_KEY || (isDevelopment ? 'devkey' : ''),
+  livekitApiSecret:
+    process.env.LIVEKIT_API_SECRET || (isDevelopment ? 'secret' : ''),
 }

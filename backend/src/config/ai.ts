@@ -1338,7 +1338,7 @@ export async function transcribeAudio(params: {
                 },
               },
               {
-                text: 'Transcribe all spoken speech verbatim. If there is no speech (only tones or silence), reply concisely with "[No spoken speech detected]".',
+                text: 'Transcribe all spoken speech verbatim in the exact original language(s) spoken (including mixed/code-switched languages such as Urdu/English, Hindi/English, Arabic, Spanish, etc.). Do not translate. If there is no speech (only tones or silence), reply concisely with "[No spoken speech detected]".',
               },
             ],
           },
@@ -1433,7 +1433,7 @@ export async function transcribeAudio(params: {
                 },
               },
               {
-                text: 'Transcribe all spoken speech verbatim. If there is no speech (only tones or silence), reply concisely with "[No spoken speech detected]".',
+                text: 'Transcribe all spoken speech verbatim in the exact original language(s) spoken (including mixed/code-switched languages such as Urdu/English, Hindi/English, Arabic, Spanish, etc.). Do not translate. If there is no speech (only tones or silence), reply concisely with "[No spoken speech detected]".',
               },
             ],
           },

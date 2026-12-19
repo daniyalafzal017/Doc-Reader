@@ -24,19 +24,25 @@ export const useMeetings = (
   })
 
   const startMeetingMutation = useMutation({
-    mutationFn: (title?: string) => {
+    mutationFn: (input?: {
+      title?: string
+      invitedUserIds?: string[]
+      invitedEmails?: string[]
+      addToWorkspace?: boolean
+    }) => {
       if (!workspaceId) throw new Error('No workspace selected')
-      return meetingService.startLiveRoom(workspaceId, title)
+      return meetingService.startLiveRoom(
+        workspaceId,
+        input?.title || 'Live Workspace Huddle',
+        input?.invitedUserIds,
+        input?.invitedEmails,
+        input?.addToWorkspace
+      )
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.meetings.listAll(workspaceId) })
-    },
-  })
-
-  const endMeetingMutation = useMutation({
-    mutationFn: (meetingId: string) => meetingService.endLiveRoom(meetingId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.meetings.listAll(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all() })
     },
   })
 
@@ -47,7 +53,6 @@ export const useMeetings = (
     isFetching: meetingsQuery.isFetching,
     startLiveMeeting: startMeetingMutation.mutateAsync,
     isStarting: startMeetingMutation.isPending,
-    endMeeting: endMeetingMutation.mutateAsync,
   }
 }
 
@@ -62,14 +67,111 @@ export const useMeetingDetail = (meetingId?: string) => {
     retry: false,
   })
 
-  const endMutation = useMutation({
+  const participantsQuery = useQuery({
+    queryKey: ['meetings', 'participants', meetingId || ''] as const,
+    queryFn: () => meetingService.listParticipants(meetingId!),
+    enabled: isAuthenticated && Boolean(meetingId),
+    refetchInterval: detailQuery.data?.isLive ? 10_000 : false,
+  })
+
+  const inviteMutation = useMutation({
+    mutationFn: (payload: {
+      userIds?: string[]
+      emails?: string[]
+      addToWorkspace?: boolean
+    }) => {
+      if (!meetingId) throw new Error('No meeting selected')
+      return meetingService.inviteParticipants(meetingId, payload)
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['meetings', 'participants', meetingId || ''],
+      })
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all() })
+    },
+  })
+
+  const addToWorkspaceMutation = useMutation({
+    mutationFn: (userId: string) => {
+      if (!meetingId) throw new Error('No meeting selected')
+      return meetingService.addParticipantToWorkspace(meetingId, userId)
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['meetings', 'participants', meetingId || ''],
+      })
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all() })
+    },
+  })
+
+  const leaveMutation = useMutation({
     mutationFn: () => {
       if (!meetingId) throw new Error('No meeting selected')
-      return meetingService.endLiveRoom(meetingId)
+      return meetingService.leaveRoom(meetingId)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.meetings.detail(meetingId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.meetings.all() })
+    },
+  })
+
+  const muteMutation = useMutation({
+    mutationFn: ({ identity, muted }: { identity: string; muted?: boolean }) => {
+      if (!meetingId) throw new Error('No meeting selected')
+      return meetingService.muteParticipant(meetingId, identity, muted ?? true)
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['meetings', 'participants', meetingId || ''],
+      })
+    },
+  })
+
+  const removeParticipantMutation = useMutation({
+    mutationFn: (identity: string) => {
+      if (!meetingId) throw new Error('No meeting selected')
+      return meetingService.removeParticipant(meetingId, identity)
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['meetings', 'participants', meetingId || ''],
+      })
+    },
+  })
+
+  const uploadAudioSummaryMutation = useMutation({
+    mutationFn: (params: {
+      audioFile: File | Blob
+      filename?: string
+      outputLanguage?: string
+      configId?: string | null
+    }) => {
+      if (!meetingId) throw new Error('No meeting selected')
+      return meetingService.uploadAudioForSummary(meetingId, params.audioFile, {
+        filename: params.filename,
+        outputLanguage: params.outputLanguage,
+        configId: params.configId,
+      })
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.meetings.detail(meetingId), updated)
+      queryClient.invalidateQueries({ queryKey: queryKeys.meetings.all() })
+      queryClient.invalidateQueries({ queryKey: queryKeys.folders.all() })
+      queryClient.invalidateQueries({ queryKey: queryKeys.documents.all() })
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all() })
+    },
+  })
+
+  const regenerateSummaryMutation = useMutation({
+    mutationFn: (options?: { outputLanguage?: string; configId?: string | null }) => {
+      if (!meetingId) throw new Error('No meeting selected')
+      return meetingService.regenerateSummary(meetingId, options)
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.meetings.detail(meetingId), updated)
     },
   })
 
@@ -78,7 +180,20 @@ export const useMeetingDetail = (meetingId?: string) => {
     isLoading: detailQuery.isLoading,
     isError: detailQuery.isError,
     error: detailQuery.error,
-    endMeeting: endMutation.mutateAsync,
-    isEnding: endMutation.isPending,
+    participants: participantsQuery.data?.participants || [],
+    onlineCount: participantsQuery.data?.onlineCount || 0,
+    refetchParticipants: participantsQuery.refetch,
+    inviteParticipants: inviteMutation.mutateAsync,
+    isInviting: inviteMutation.isPending,
+    addParticipantToWorkspace: addToWorkspaceMutation.mutateAsync,
+    isAddingToWorkspace: addToWorkspaceMutation.isPending,
+    leaveMeeting: leaveMutation.mutateAsync,
+    isLeaving: leaveMutation.isPending,
+    muteParticipant: muteMutation.mutateAsync,
+    removeParticipant: removeParticipantMutation.mutateAsync,
+    uploadAudioSummary: uploadAudioSummaryMutation.mutateAsync,
+    isSummarizingAudio: uploadAudioSummaryMutation.isPending,
+    regenerateSummary: regenerateSummaryMutation.mutateAsync,
+    isRegeneratingSummary: regenerateSummaryMutation.isPending,
   }
 }

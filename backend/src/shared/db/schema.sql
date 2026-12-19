@@ -286,3 +286,29 @@ ALTER TABLE ai_usage_logs ADD COLUMN IF NOT EXISTS config_id TEXT;
 ALTER TABLE ai_usage_logs ADD COLUMN IF NOT EXISTS is_estimated BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_ai_usage_user_created
   ON ai_usage_logs(user_id, created_at DESC);
+
+-- ==============================================================================
+-- LiveKit Meetings: Participants, Multilingual Transcripts & AI Summaries
+-- ==============================================================================
+
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS livekit_room_name TEXT;
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS transcript TEXT;
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS detected_language TEXT;
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS summary_markdown TEXT;
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS summary_data JSONB;
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS summary_status TEXT NOT NULL DEFAULT 'idle';
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS audio_storage_key TEXT;
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS summary_updated_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS meeting_participants (
+  meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'participant',
+  invited_by TEXT,
+  joined_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (meeting_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_meeting_participants_user
+  ON meeting_participants(user_id, created_at DESC);

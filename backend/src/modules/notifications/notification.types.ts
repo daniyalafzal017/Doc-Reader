@@ -13,6 +13,8 @@ export type NotificationEventType =
   | 'workspace.member_role_updated'
   | 'workspace.member_removed'
   | 'meeting.started'
+  | 'meeting.invited'
+  | 'meeting.summary_ready'
   | 'system.info'
 
 export interface NotificationRow {
