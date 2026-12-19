@@ -3,13 +3,13 @@ import { StorageService } from './storage.service.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
 
 export const StorageController = {
-  overview: asyncHandler(async (_req: Request, res: Response) => {
-    res.json(await StorageService.getMetrics())
+  overview: asyncHandler(async (req: Request, res: Response) => {
+    res.json(await StorageService.getMetrics(undefined, req.user?.id))
   }),
 
   byWorkspace: asyncHandler(async (req: Request, res: Response) => {
     const workspaceId = String(req.params.workspaceId)
-    res.json(await StorageService.getMetrics(workspaceId))
+    res.json(await StorageService.getMetrics(workspaceId, req.user?.id))
   }),
 
   upgradePlan: asyncHandler(async (req: Request, res: Response) => {

@@ -17,9 +17,12 @@ export interface NotificationItem {
   actorUserId: string | null
   actorName: string | null
   workspaceId: string | null
+  workspaceRef?: string | null
   folderId: string | null
+  folderRef?: string | null
   entityType: string
   entityId: string | null
+  entityRef?: string | null
   eventType: string
   title: string
   message: string
@@ -57,6 +60,7 @@ export interface UserProfileStats {
 
 export interface UserAccount {
   id: string
+  ref?: string
   name: string
   email: string
   role: SystemRole | string
@@ -74,6 +78,7 @@ export interface UserAccount {
 
 export interface DocumentAuthor {
   id: string
+  ref?: string
   name: string
   email: string
   avatar: string
@@ -81,8 +86,11 @@ export interface DocumentAuthor {
 
 export interface DocumentItem {
   id: string
+  ref?: string
   folderId: string
+  folderRef?: string
   workspaceId: string
+  workspaceRef?: string
   name: string
   extension: string
   fileCategory?: string
@@ -102,6 +110,7 @@ export interface DocumentItem {
 
 export interface FolderMember {
   userId: string
+  userRef?: string
   name: string
   email: string
   avatar: string
@@ -111,7 +120,9 @@ export interface FolderMember {
 
 export interface WorkspaceFolder {
   id: string
+  ref?: string
   workspaceId: string
+  workspaceRef?: string
   name: string
   avatar?: string
   coverImage?: string
@@ -128,6 +139,7 @@ export interface WorkspaceFolder {
 
 export interface WorkspaceMember {
   userId: string
+  userRef?: string
   name: string
   email: string
   avatar: string
@@ -146,6 +158,7 @@ export interface WorkspaceColorTheme {
 
 export interface Workspace {
   id: string
+  ref?: string
   ownerId: string
   name: string
   slug: string
@@ -161,6 +174,7 @@ export interface Workspace {
   updatedAt: string
   currentUserRole?: WorkspaceRole | string
   defaultFolderId?: string | null
+  defaultFolderRef?: string | null
   foldersCount: number
   membersCount: number
   filesCount: number

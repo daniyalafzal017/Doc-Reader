@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express'
 import { WorkspaceService } from './workspace.service.js'
+import { requireUserId } from '../../shared/auth/accessControl.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
 import {
   getRequestOriginBaseUrl,
@@ -27,7 +28,7 @@ export const WorkspaceController = {
   }),
 
   create: asyncHandler(async (req: Request, res: Response) => {
-    const ownerId = req.user?.id || 'usr-1'
+    const ownerId = requireUserId(req.user?.id)
     const created = await WorkspaceService.createWorkspace(
       req.body as CreateWorkspaceInput,
       ownerId
@@ -63,7 +64,11 @@ export const WorkspaceController = {
   listMembers: asyncHandler(async (req: Request, res: Response) => {
     const workspaceId = String(req.params.workspaceId)
     const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
-    const members = await WorkspaceService.listMembers(workspaceId, pagination)
+    const members = await WorkspaceService.listMembers(
+      workspaceId,
+      pagination,
+      req.user?.id
+    )
     res.json(members)
   }),
 
@@ -106,8 +111,7 @@ export const WorkspaceController = {
 
   leave: asyncHandler(async (req: Request, res: Response) => {
     const workspaceId = String(req.params.workspaceId)
-    const userId =
-      req.user?.id || (req.body as { userId?: string })?.userId || 'usr-1'
+    const userId = requireUserId(req.user?.id)
     const result = await WorkspaceService.leaveWorkspace(workspaceId, userId)
     res.json(result)
   }),

@@ -3,6 +3,7 @@ import { cache } from '../../config/redis.js'
 import { getObjectBuffer } from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
 import { hasFolderPermission } from '../../shared/constants/roles.js'
+import { requireUserId } from '../../shared/auth/accessControl.js'
 import { FileModel } from '../files/file.model.js'
 import { FolderModel } from '../folders/folder.model.js'
 import { NotificationService } from '../notifications/notification.service.js'
@@ -139,18 +140,20 @@ async function emitProgress(
 }
 
 async function verifyDocumentAccess(fileId: string, actingUserId?: string) {
+  const uid = requireUserId(actingUserId)
   const file = await FileModel.findById(fileId)
   if (!file || file.deleted_at) {
-    throw new HttpError(404, `File not found: ${fileId}`)
+    throw new HttpError(404, 'File not found')
   }
 
-  if (actingUserId) {
-    const folder = await FolderModel.findRawById(file.folder_id)
-    if (folder && folder.creator_id !== actingUserId) {
-      const role = await FolderModel.resolveUserRole(file.folder_id, actingUserId)
-      if (!hasFolderPermission(role, 'canViewFiles')) {
-        throw new HttpError(403, 'You do not have access to this file.')
-      }
+  const folder = await FolderModel.findRawById(file.folder_id)
+  if (!folder) {
+    throw new HttpError(404, 'Folder not found')
+  }
+  if (folder.creator_id !== uid) {
+    const role = await FolderModel.resolveUserRole(file.folder_id, uid)
+    if (!hasFolderPermission(role, 'canViewFiles')) {
+      throw new HttpError(403, 'You do not have access to this file.')
     }
   }
 
@@ -327,7 +330,7 @@ export const AiAnalysisService = {
         }).catch(() => {})
 
         await AiModel.logUsage({
-          userId: actingUserId || file.author_id || 'usr-1',
+          userId: actingUserId || file.author_id || '',
           workspaceId: file.workspace_id,
           provider: result.provider,
           model: `${result.pipelineType}:${result.model}`,
@@ -390,7 +393,7 @@ export const AiAnalysisService = {
         )
 
         await AiModel.logUsage({
-          userId: actingUserId || file.author_id || 'usr-1',
+          userId: actingUserId || file.author_id || '',
           workspaceId: file.workspace_id,
           provider: options.provider || 'auto',
           model: initialPipeline,

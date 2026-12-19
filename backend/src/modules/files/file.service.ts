@@ -11,8 +11,13 @@ import {
   hasFolderPermission,
   type FolderPermissionSet,
 } from '../../shared/constants/roles.js'
+import {
+  assertFolderAccess,
+  requireUserId,
+} from '../../shared/auth/accessControl.js'
 import type { PaginatedResponse } from '../../shared/types/common.types.js'
 import { classifyFileCategory, extractExtension } from '../../utils/fileTypes.js'
+import { generateSecureId } from '../../utils/opaqueId.js'
 import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { FolderModel } from '../folders/folder.model.js'
 import { NotificationService } from '../notifications/notification.service.js'
@@ -31,12 +36,13 @@ async function verifyFolderFilePermission(
   permission: keyof FolderPermissionSet,
   errorMessage: string
 ) {
+  const uid = requireUserId(actingUserId)
   const folder = await FolderModel.findRawById(folderId)
-  if (!actingUserId || !folder) return folder
+  if (!folder) throw new HttpError(404, 'Folder not found')
   // Creator of the folder has full permissions over all files inside it
-  if (folder.creator_id === actingUserId) return folder
+  if (folder.creator_id === uid) return folder
 
-  const role = await FolderModel.resolveUserRole(folderId, actingUserId)
+  const role = await FolderModel.resolveUserRole(folderId, uid)
   if (!hasFolderPermission(role, permission)) {
     throw new HttpError(403, errorMessage)
   }
@@ -49,18 +55,19 @@ export const FileService = {
     actingUserId?: string,
     actingUserName?: string
   ): Promise<FileDto> {
-    const folderId = input.folderId || 'f-only-me'
+    const uid = requireUserId(actingUserId)
+    const folderId = input.folderId?.trim()
+    if (!folderId) {
+      throw new HttpError(400, 'Target folderId is required')
+    }
     const folder = await verifyFolderFilePermission(
       folderId,
-      actingUserId,
+      uid,
       'canUploadFiles',
       'You do not have permission to upload files to this folder.'
     )
 
-    let workspaceId = input.workspaceId
-    if (!workspaceId) {
-      workspaceId = folder?.workspace_id || 'ws-1'
-    }
+    const workspaceId = folder.workspace_id
 
     const fileBuffer = input.fileBuffer
       ? input.fileBuffer
@@ -71,7 +78,7 @@ export const FileService = {
     const mimeType = input.mimeType || 'application/octet-stream'
     const fileCategory = classifyFileCategory(extension, mimeType)
 
-    const fileId = `doc-${Date.now()}`
+    const fileId = generateSecureId('doc')
     const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_')
     const storageKey = `workspaces/${workspaceId}/folders/${folderId}/${fileId}-${safeName}`
 
@@ -102,7 +109,7 @@ export const FileService = {
       status: 'processing',
       summary: input.summary?.trim() || '',
       tags,
-      authorId: actingUserId || 'usr-1',
+      authorId: uid,
     })
 
     await cache.delByPrefix('folders:')
@@ -204,10 +211,19 @@ export const FileService = {
     }
   },
 
-  async search(params: SearchFilesInput): Promise<PaginatedResponse<FileDto>> {
+  async search(
+    params: SearchFilesInput,
+    actingUserId?: string
+  ): Promise<PaginatedResponse<FileDto>> {
+    const uid = requireUserId(actingUserId ?? params.actingUserId)
     const page = params.page ?? 1
     const limit = params.limit ?? 20
-    const { items, total } = await FileModel.search({ ...params, page, limit })
+    const { items, total } = await FileModel.search({
+      ...params,
+      page,
+      limit,
+      actingUserId: uid,
+    })
     const dtos = await Promise.all(
       items.map(async (r) => {
         const downloadUrl =
@@ -239,6 +255,10 @@ export const FileService = {
       'canEditFiles',
       'You do not have permission to edit files in this folder.'
     )
+
+    if (input.folderId && input.folderId !== existing.folder_id) {
+      await assertFolderAccess(input.folderId, actingUserId, 'canUploadFiles')
+    }
 
     const updated = await FileModel.update(fileId, input)
     await cache.delByPrefix('folders:')

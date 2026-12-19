@@ -6,7 +6,7 @@ import type { UpdateWorkspaceSettingsInput } from './settings.types.js'
 export const SettingsController = {
   getWorkspace: asyncHandler(async (req: Request, res: Response) => {
     const workspaceId = String(req.params.workspaceId)
-    res.json(await SettingsService.getWorkspaceSettings(workspaceId))
+    res.json(await SettingsService.getWorkspaceSettings(workspaceId, req.user?.id))
   }),
 
   updateWorkspace: asyncHandler(async (req: Request, res: Response) => {
@@ -14,7 +14,8 @@ export const SettingsController = {
     res.json(
       await SettingsService.updateWorkspaceSettings(
         workspaceId,
-        req.body as UpdateWorkspaceSettingsInput
+        req.body as UpdateWorkspaceSettingsInput,
+        req.user?.id
       )
     )
   }),

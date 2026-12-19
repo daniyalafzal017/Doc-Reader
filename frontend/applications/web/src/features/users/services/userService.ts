@@ -8,6 +8,7 @@ import type {
 
 export interface SharedWorkspaceSummary {
   id: string
+  ref?: string
   name: string
   slug: string
   plan: string
@@ -17,7 +18,9 @@ export interface SharedWorkspaceSummary {
 
 export interface SharedFolderSummary {
   id: string
+  ref?: string
   workspaceId: string
+  workspaceRef?: string
   workspaceName: string
   name: string
   isPrivate: boolean

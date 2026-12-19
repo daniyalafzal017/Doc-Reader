@@ -4,6 +4,7 @@ import { ThemeToggle, ThemeButton, Tooltip } from '@packages/library'
 import { useUIStore } from '../../store/useUIStore'
 import { useAuthStore } from '../../store/useAuthStore'
 import { useWorkspaces } from '../../features/workspace/hooks/useWorkspace'
+import { appRoutes } from '../../utils/routes'
 import {
   Search,
   Bell,
@@ -36,10 +37,15 @@ export const AdminNavbar: FC<AdminNavbarProps> = ({
       navigate('/manage-workspaces')
       return
     }
-    if (targetWs.defaultFolderId) {
-      navigate(`/workspaces/${targetWs.id}/folders/${targetWs.defaultFolderId}`)
+    if (targetWs.defaultFolderRef || targetWs.defaultFolderId) {
+      navigate(
+        appRoutes.folder(
+          targetWs,
+          targetWs.defaultFolderRef || targetWs.defaultFolderId || ''
+        )
+      )
     } else {
-      navigate(`/workspaces/${targetWs.id}/overview`)
+      navigate(appRoutes.workspaceOverview(targetWs))
     }
   }
 

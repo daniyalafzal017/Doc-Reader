@@ -23,8 +23,11 @@ export interface FileRow {
 
 export interface FileDto {
   id: string
+  ref: string
   folderId: string
+  folderRef: string
   workspaceId: string
+  workspaceRef: string
   name: string
   extension: string
   fileCategory: string
@@ -77,4 +80,5 @@ export interface SearchFilesInput {
   page?: number
   limit?: number
   offset?: number
+  actingUserId?: string
 }

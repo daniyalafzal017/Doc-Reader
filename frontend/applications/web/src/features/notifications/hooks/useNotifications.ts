@@ -11,6 +11,7 @@ import { useAuthStore } from '../../../store/useAuthStore'
 import { useUIStore } from '../../../store/useUIStore'
 import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
 import { queryKeys } from '../../../config/queryKeys'
+import { appRoutes } from '../../../utils/routes'
 import type { OcrProgressEvent } from '../../ai/types'
 import { workspaceService } from '../../workspace/services/workspaceService'
 import { notificationService } from '../services/notificationService'
@@ -85,18 +86,23 @@ export const useNotifications = (
 
     const redirectAwayFromRemovedFolder = async (
       removedFolderId: string | null,
+      removedFolderRef?: string | null,
       workspaceIdHint?: string | null,
+      workspaceRefHint?: string | null,
       noticeText?: string
     ) => {
       const path = locationRef.current
-      const folderMatch = path.match(
-        /^\/workspaces\/([^/]+)\/folders\/([^/]+)(?:\/files\/([^/]+))?/
-      )
+      const folderMatch =
+        path.match(/^\/s\/([^/]+)\/f\/([^/]+)(?:\/c\/([^/]+))?/) ||
+        path.match(/^\/workspaces\/([^/]+)\/folders\/([^/]+)(?:\/files\/([^/]+))?/)
       if (!folderMatch) return
 
-      const currentWsId = folderMatch[1]
-      const currentFolderId = folderMatch[2]
-      if (removedFolderId && currentFolderId !== removedFolderId) return
+      const currentWsId = decodeURIComponent(folderMatch[1])
+      const currentFolderId = decodeURIComponent(folderMatch[2])
+      const matchesRemovedFolder =
+        (removedFolderId && currentFolderId === removedFolderId) ||
+        (removedFolderRef && currentFolderId === removedFolderRef)
+      if ((removedFolderId || removedFolderRef) && !matchesRemovedFolder) return
 
       showNoticeRef.current(
         noticeText || 'You were removed from this folder.',
@@ -104,14 +110,17 @@ export const useNotifications = (
       )
 
       const targetWsId = workspaceIdHint || currentWsId
+      const targetWsRef = workspaceRefHint || targetWsId
       try {
         const foldersRes = await workspaceService.getFolders(targetWsId, {
           page: 1,
           limit: 10,
         })
-        const nextFolder = foldersRes.data.find((f) => f.id !== currentFolderId)
+        const nextFolder = foldersRes.data.find(
+          (f) => f.id !== currentFolderId && f.ref !== currentFolderId
+        )
         if (nextFolder) {
-          navigateRef.current(`/workspaces/${targetWsId}/folders/${nextFolder.id}`, {
+          navigateRef.current(appRoutes.folder(targetWsRef, nextFolder), {
             replace: true,
           })
           return
@@ -123,16 +132,20 @@ export const useNotifications = (
       try {
         const wsRes = await workspaceService.getWorkspaces({ page: 1, limit: 10 })
         for (const ws of wsRes.data) {
-          if (ws.defaultFolderId && ws.defaultFolderId !== currentFolderId) {
-            navigateRef.current(
-              `/workspaces/${ws.id}/folders/${ws.defaultFolderId}`,
-              { replace: true }
-            )
+          const defaultFldRef = ws.defaultFolderRef || ws.defaultFolderId
+          if (
+            defaultFldRef &&
+            ws.defaultFolderId !== currentFolderId &&
+            ws.defaultFolderRef !== currentFolderId
+          ) {
+            navigateRef.current(appRoutes.folder(ws, defaultFldRef), {
+              replace: true,
+            })
             return
           }
         }
         if (wsRes.data[0]) {
-          navigateRef.current(`/workspaces/${wsRes.data[0].id}/overview`, {
+          navigateRef.current(appRoutes.workspaceOverview(wsRes.data[0]), {
             replace: true,
           })
           return
@@ -189,12 +202,25 @@ export const useNotifications = (
               queryKey: queryKeys.folders.membersAll(incoming.folderId),
             })
           }
+          if (incoming.folderRef) {
+            queryClient.removeQueries({
+              queryKey: queryKeys.folders.detail(incoming.folderRef),
+            })
+            queryClient.removeQueries({
+              queryKey: queryKeys.folders.docsAll(incoming.folderRef),
+            })
+            queryClient.removeQueries({
+              queryKey: queryKeys.folders.membersAll(incoming.folderRef),
+            })
+          }
           void refreshActiveKey(queryKeys.folders.all())
           void refreshActiveKey(queryKeys.workspaces.all())
           void refreshActiveKey(queryKeys.storage.all())
           void redirectAwayFromRemovedFolder(
             incoming.folderId,
+            incoming.folderRef,
             incoming.workspaceId,
+            incoming.workspaceRef,
             incoming.message
           )
         } else if (
@@ -239,17 +265,27 @@ export const useNotifications = (
           void refreshActiveKey(queryKeys.storage.all())
           void refreshActiveKey(queryKeys.trash.all())
 
-          if (evt === 'file.deleted' && incoming.entityId) {
-            const fileMatch = locationRef.current.match(
-              /^\/workspaces\/([^/]+)\/folders\/([^/]+)\/files\/([^/]+)/
-            )
-            if (fileMatch && fileMatch[3] === incoming.entityId) {
+          if (evt === 'file.deleted' && (incoming.entityId || incoming.entityRef)) {
+            const fileMatch =
+              locationRef.current.match(/^\/s\/([^/]+)\/f\/([^/]+)\/c\/([^/]+)/) ||
+              locationRef.current.match(
+                /^\/workspaces\/([^/]+)\/folders\/([^/]+)\/files\/([^/]+)/
+              )
+            const currentFileParam = fileMatch ? decodeURIComponent(fileMatch[3]) : ''
+            if (
+              fileMatch &&
+              (currentFileParam === incoming.entityId ||
+                (incoming.entityRef && currentFileParam === incoming.entityRef))
+            ) {
               showNoticeRef.current(
                 incoming.message || 'This file was removed.',
                 'warning'
               )
               navigateRef.current(
-                `/workspaces/${fileMatch[1]}/folders/${fileMatch[2]}`,
+                appRoutes.folder(
+                  decodeURIComponent(fileMatch[1]),
+                  decodeURIComponent(fileMatch[2])
+                ),
                 { replace: true }
               )
             }
@@ -257,8 +293,15 @@ export const useNotifications = (
         } else if (evt === 'workspace.member_removed') {
           void refreshActiveKey(queryKeys.workspaces.all())
           void refreshActiveKey(queryKeys.folders.all())
-          const wsMatch = locationRef.current.match(/^\/workspaces\/([^/]+)/)
-          if (wsMatch && incoming.workspaceId && wsMatch[1] === incoming.workspaceId) {
+          const wsMatch =
+            locationRef.current.match(/^\/s\/([^/]+)/) ||
+            locationRef.current.match(/^\/workspaces\/([^/]+)/)
+          const currentWsParam = wsMatch ? decodeURIComponent(wsMatch[1]) : ''
+          if (
+            wsMatch &&
+            ((incoming.workspaceId && currentWsParam === incoming.workspaceId) ||
+              (incoming.workspaceRef && currentWsParam === incoming.workspaceRef))
+          ) {
             showNoticeRef.current(
               incoming.message || 'You were removed from this workspace.',
               'warning'

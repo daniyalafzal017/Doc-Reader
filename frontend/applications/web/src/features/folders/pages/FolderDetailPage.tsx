@@ -65,10 +65,12 @@ import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
 import { FolderAiAssistant } from '../../ai/components/FolderAiAssistant'
 import { getMediaProcessingLabels } from '../../ai/utils/processingLabels'
 import { PaginatedUserSelect } from '../../users/components/PaginatedUserSelect'
+import { appRoutes } from '../../../utils/routes'
 import type { FolderMemberRole } from '../types'
 
 interface DisplayDocRow {
   id: string
+  ref?: string
   name: string
   size: string
   updatedAt: string
@@ -80,6 +82,7 @@ interface DisplayDocRow {
   status: string
   author: {
     id?: string
+    ref?: string
     name: string
     avatar?: string
     email?: string
@@ -417,7 +420,10 @@ export const FolderDetailPage: FC = () => {
     try {
       await deleteFolder()
       setShowDeleteFolderDialog(false)
-      navigate(`/workspaces/${folder.workspaceId}/overview`, { replace: true })
+      navigate(
+        appRoutes.workspaceOverview(workspace || folder.workspaceRef || folder.workspaceId),
+        { replace: true }
+      )
     } catch (err: unknown) {
       setShowDeleteFolderDialog(false)
       setActionBanner({
@@ -469,6 +475,7 @@ export const FolderDetailPage: FC = () => {
     const ocrMessage = live?.message || procLabels.defaultMessage
     return {
       id: d.id,
+      ref: d.ref,
       name: d.name,
       size: d.sizeFormatted,
       updatedAt: new Date(d.updatedAt).toLocaleDateString(),
@@ -484,6 +491,7 @@ export const FolderDetailPage: FC = () => {
           : d.status,
       author: {
         id: d.author?.id,
+        ref: d.author?.ref,
         name: d.author?.name || 'Workspace Member',
         avatar: d.author?.avatar,
         email: d.author?.email,
@@ -648,7 +656,7 @@ export const FolderDetailPage: FC = () => {
           onClick={(e) => {
             if (!doc.author.id) return
             e.stopPropagation()
-            navigate(`/users/${doc.author.id}`)
+            navigate(appRoutes.user(doc.author.ref || doc.author.id))
           }}
           className="flex items-center gap-2 text-left hover:text-primary transition-colors"
         >
@@ -737,7 +745,7 @@ export const FolderDetailPage: FC = () => {
               variant="outline"
               size="sm"
               leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-              onClick={() => navigate(`/workspaces/${workspace.id}/overview`)}
+              onClick={() => navigate(appRoutes.workspaceOverview(workspace))}
             >
               Back to {workspace.name}
             </ThemeButton>
@@ -931,7 +939,9 @@ export const FolderDetailPage: FC = () => {
                   {folder.creator?.id ? (
                     <button
                       type="button"
-                      onClick={() => navigate(`/users/${folder.creator!.id}`)}
+                      onClick={() =>
+                        navigate(appRoutes.user(folder.creator!.ref || folder.creator!.id))
+                      }
                       className="font-semibold text-foreground hover:text-primary hover:underline"
                     >
                       {folder.creator.name || 'Workspace Owner'}
@@ -1140,7 +1150,11 @@ export const FolderDetailPage: FC = () => {
                   onToggleAll={toggleSelectAllDocs}
                   onRowClick={(doc) =>
                     navigate(
-                      `/workspaces/${workspace?.id || folder.workspaceId}/folders/${folder.id}/files/${doc.id}`
+                      appRoutes.content(
+                        workspace || folder.workspaceRef || folder.workspaceId,
+                        folder,
+                        doc
+                      )
                     )
                   }
                   hoverable
@@ -1176,7 +1190,11 @@ export const FolderDetailPage: FC = () => {
                     onSelect={(checked) => toggleDocSelect(doc.id, checked)}
                     onClick={() =>
                       navigate(
-                        `/workspaces/${workspace?.id || folder.workspaceId}/folders/${folder.id}/files/${doc.id}`
+                        appRoutes.content(
+                          workspace || folder.workspaceRef || folder.workspaceId,
+                          folder,
+                          doc
+                        )
                       )
                     }
                     onPreview={() => void openFilePreviewAtIndex(idx, filteredDocs)}
@@ -1478,7 +1496,7 @@ export const FolderDetailPage: FC = () => {
                     <div
                       onClick={() => {
                         setShowMembersModal(false)
-                        navigate(`/users/${member.userId}`)
+                        navigate(appRoutes.user(member.userRef || member.userId))
                       }}
                       className="flex items-center gap-2.5 min-w-0 cursor-pointer group"
                       title="View user profile"

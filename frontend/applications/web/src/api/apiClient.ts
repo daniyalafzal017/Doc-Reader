@@ -1,4 +1,5 @@
 import { env } from '../config/env'
+import { useAuthStore } from '../store/useAuthStore'
 
 class ApiClient {
   private baseUrl: string = (env.apiUrl || 'http://localhost:8000').replace(/\/+$/, '')
@@ -37,13 +38,22 @@ class ApiClient {
     }
   }
 
-  private async handleResponse<T>(response: Response): Promise<T> {
+  private async handleResponse<T>(response: Response, endpoint: string): Promise<T> {
     const text = await response.text()
     let data: unknown = null
     try {
       data = text ? JSON.parse(text) : {}
     } catch {
       data = { message: text }
+    }
+
+    if (
+      response.status === 401 &&
+      !endpoint.includes('/auth/login') &&
+      !endpoint.includes('/auth/register') &&
+      !endpoint.includes('/admin/auth/login')
+    ) {
+      useAuthStore.getState().logout()
     }
 
     if (!response.ok) {
@@ -62,7 +72,7 @@ class ApiClient {
       credentials: 'include',
       headers: this.getHeaders(false),
     })
-    return this.handleResponse<T>(response)
+    return this.handleResponse<T>(response, endpoint)
   }
 
   async post<T, B = unknown>(endpoint: string, body: B): Promise<T> {
@@ -72,7 +82,7 @@ class ApiClient {
       headers: this.getHeaders(true),
       body: JSON.stringify(body),
     })
-    return this.handleResponse<T>(response)
+    return this.handleResponse<T>(response, endpoint)
   }
 
   async put<T, B = unknown>(endpoint: string, body: B): Promise<T> {
@@ -82,7 +92,7 @@ class ApiClient {
       headers: this.getHeaders(true),
       body: JSON.stringify(body),
     })
-    return this.handleResponse<T>(response)
+    return this.handleResponse<T>(response, endpoint)
   }
 
   async patch<T, B = unknown>(endpoint: string, body: B): Promise<T> {
@@ -92,7 +102,7 @@ class ApiClient {
       headers: this.getHeaders(true),
       body: JSON.stringify(body),
     })
-    return this.handleResponse<T>(response)
+    return this.handleResponse<T>(response, endpoint)
   }
 
   async delete<T>(endpoint: string): Promise<T> {
@@ -101,7 +111,7 @@ class ApiClient {
       credentials: 'include',
       headers: this.getHeaders(false),
     })
-    return this.handleResponse<T>(response)
+    return this.handleResponse<T>(response, endpoint)
   }
 
   async postFormData<T>(endpoint: string, formData: FormData): Promise<T> {
@@ -111,7 +121,7 @@ class ApiClient {
       headers: this.getHeaders(false),
       body: formData,
     })
-    return this.handleResponse<T>(response)
+    return this.handleResponse<T>(response, endpoint)
   }
 
   async getText(endpoint: string): Promise<string> {

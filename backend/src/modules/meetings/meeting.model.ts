@@ -1,5 +1,6 @@
 import { query } from '../../config/database.js'
 import type { PaginationParams } from '../../shared/types/common.types.js'
+import { sealResourceId } from '../../utils/opaqueId.js'
 import type { MeetingDto } from './meeting.types.js'
 
 export const MeetingModel = {
@@ -50,15 +51,17 @@ export const MeetingModel = {
     return {
       items: res.rows.map((r) => ({
         id: r.id,
+        ref: sealResourceId('meet', r.id),
         workspaceId: r.workspace_id,
+        workspaceRef: sealResourceId('ws', r.workspace_id),
         title: r.title,
         roomUri: r.room_uri,
         isLive: r.is_live,
         participantsCount: r.participants_count,
         createdAt: r.created_at,
         host: {
-          id: r.host_id || 'usr-1',
-          name: r.host_name || 'Alex River',
+          id: r.host_id || '',
+          name: r.host_name || 'Member',
           avatar: r.host_avatar || '',
         },
       })),
@@ -91,7 +94,9 @@ export const MeetingModel = {
     const r = res.rows[0]
     return {
       id: r.id,
+      ref: sealResourceId('meet', r.id),
       workspaceId: r.workspace_id,
+      workspaceRef: sealResourceId('ws', r.workspace_id),
       title: r.title,
       roomUri: r.room_uri,
       isLive: r.is_live,
@@ -129,15 +134,17 @@ export const MeetingModel = {
     if (!r) return null
     return {
       id: r.id,
+      ref: sealResourceId('meet', r.id),
       workspaceId: r.workspace_id,
+      workspaceRef: sealResourceId('ws', r.workspace_id),
       title: r.title,
       roomUri: r.room_uri,
       isLive: r.is_live,
       participantsCount: r.participants_count,
       createdAt: r.created_at,
       host: {
-        id: r.host_id || 'usr-1',
-        name: r.host_name || 'Alex River',
+        id: r.host_id || '',
+        name: r.host_name || 'Member',
         avatar: r.host_avatar || '',
       },
     }

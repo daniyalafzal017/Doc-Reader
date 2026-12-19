@@ -43,6 +43,7 @@ import {
   type ViewMode,
 } from '@packages/library'
 import { queryKeys } from '../../../config/queryKeys'
+import { appRoutes } from '../../../utils/routes'
 import { formatBytes } from '../../../types/models'
 import { WorkspaceEmblem } from '../../workspace/components/WorkspaceEmblem'
 import { EntityMediaPicker } from '../../workspace/components/WorkspaceMediaPickerFields'
@@ -293,14 +294,14 @@ export const ManageWorkspacesPage: FC = () => {
         label: 'Open Workspace',
         description: 'Browse folders & files',
         icon: <Eye className="h-3.5 w-3.5" />,
-        onClick: () => navigate(`/workspaces/${ws.id}/overview`),
+        onClick: () => navigate(appRoutes.workspaceOverview(ws)),
       },
       {
         id: 'manage-details',
         label: 'Manage & Settings',
         description: 'Members, banner & quota',
         icon: <Settings2 className="h-3.5 w-3.5" />,
-        onClick: () => navigate(`/manage-workspaces/${ws.id}`),
+        onClick: () => navigate(appRoutes.manageWorkspace(ws)),
       },
       {
         id: 'leave',
@@ -580,7 +581,7 @@ export const ManageWorkspacesPage: FC = () => {
               selectedRowIds={selectedArray}
               onToggleRow={(id, checked) => toggleOne(String(id), checked)}
               onToggleAll={toggleAllVisible}
-              onRowClick={(ws) => navigate(`/manage-workspaces/${ws.id}`)}
+              onRowClick={(ws) => navigate(appRoutes.manageWorkspace(ws))}
               hoverable
             />
           </div>
@@ -603,7 +604,7 @@ export const ManageWorkspacesPage: FC = () => {
               return (
                 <div
                   key={ws.id}
-                  onClick={() => navigate(`/manage-workspaces/${ws.id}`)}
+                  onClick={() => navigate(appRoutes.manageWorkspace(ws))}
                   className={`group rounded-2xl border bg-card overflow-hidden flex flex-col cursor-pointer transition-all duration-200 shadow-xs hover:shadow-md ${
                     isSelected
                       ? 'border-primary ring-2 ring-primary/60'

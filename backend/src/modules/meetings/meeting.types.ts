@@ -1,6 +1,8 @@
 export interface MeetingDto {
   id: string
+  ref?: string
   workspaceId: string
+  workspaceRef?: string
   title: string
   roomUri: string
   isLive: boolean

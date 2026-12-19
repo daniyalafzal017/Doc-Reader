@@ -42,6 +42,7 @@ import { contentService } from '../services/contentService'
 import { DocumentAiInsightsPanel } from '../../ai/components/DocumentAiInsightsPanel'
 import { useDocumentAiAnalysis } from '../../ai/hooks/useDocumentAi'
 import { getMediaProcessingLabels } from '../../ai/utils/processingLabels'
+import { appRoutes } from '../../../utils/routes'
 
 export const ContentDetailPage: FC = () => {
   const { workspaceId, folderId, fileId } = useParams<{
@@ -105,9 +106,13 @@ export const ContentDetailPage: FC = () => {
         canViewFiles: true,
       }
 
-  const folderPath = workspaceId && folderId
-    ? `/workspaces/${workspaceId}/folders/${folderId}`
-    : '/'
+  const folderPath =
+    (workspace || file?.workspaceRef || workspaceId) && (file?.folderRef || folderId)
+      ? appRoutes.folder(
+          workspace || file?.workspaceRef || workspaceId || '',
+          file?.folderRef || folderId || ''
+        )
+      : '/'
 
   const handleOpenExternal = async () => {
     if (!file) return
@@ -234,7 +239,13 @@ export const ContentDetailPage: FC = () => {
               variant="outline"
               size="sm"
               leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-              onClick={() => navigate(`/workspaces/${workspaceId}/overview`)}
+              onClick={() =>
+                navigate(
+                  appRoutes.workspaceOverview(
+                    workspace || file?.workspaceRef || workspaceId || ''
+                  )
+                )
+              }
             >
               Back to Workspace
             </ThemeButton>
@@ -487,7 +498,7 @@ export const ContentDetailPage: FC = () => {
 
             {file.author && (
               <div
-                onClick={() => navigate(`/users/${file.author!.id}`)}
+                onClick={() => navigate(appRoutes.user(file.author!.ref || file.author!.id))}
                 className="flex items-center gap-3 p-3 rounded-xl bg-muted/40 border border-border/60 cursor-pointer hover:border-primary/40 hover:bg-muted/60 transition-colors"
                 title="View uploader profile"
               >
@@ -513,7 +524,12 @@ export const ContentDetailPage: FC = () => {
                 <button
                   type="button"
                   onClick={() =>
-                    workspaceId && navigate(`/workspaces/${workspaceId}/overview`)
+                    (workspace || file?.workspaceRef || workspaceId) &&
+                    navigate(
+                      appRoutes.workspaceOverview(
+                        workspace || file?.workspaceRef || workspaceId || ''
+                      )
+                    )
                   }
                   className="font-semibold text-primary hover:underline truncate max-w-[200px]"
                 >

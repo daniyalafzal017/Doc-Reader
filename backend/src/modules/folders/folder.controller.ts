@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express'
 import { FolderService } from './folder.service.js'
+import { requireUserId } from '../../shared/auth/accessControl.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
 import {
   getRequestOriginBaseUrl,
@@ -26,7 +27,7 @@ export const FolderController = {
 
   create: asyncHandler(async (req: Request, res: Response) => {
     const workspaceId = String(req.params.workspaceId)
-    const creatorId = req.user?.id || 'usr-1'
+    const creatorId = requireUserId(req.user?.id)
     const folder = await FolderService.create(
       workspaceId,
       req.body as CreateFolderInput,

@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express'
 import { ZodError } from 'zod'
+import { env } from '../config/environment.js'
 
 export class HttpError extends Error {
   statusCode: number
@@ -12,9 +13,9 @@ export class HttpError extends Error {
   }
 }
 
-export function notFoundHandler(req: Request, res: Response): void {
+export function notFoundHandler(_req: Request, res: Response): void {
   res.status(404).json({
-    error: `Route not found: ${req.method} ${req.originalUrl}`,
+    error: 'Resource not found',
   })
 }
 
@@ -40,7 +41,12 @@ export function errorHandler(
     return
   }
 
-  const message = err instanceof Error ? err.message : 'Internal server error'
+  const message =
+    env.isProduction
+      ? 'Internal server error'
+      : err instanceof Error
+        ? err.message
+        : 'Internal server error'
   console.error('[ErrorHandler]', err)
   res.status(500).json({ error: message })
 }

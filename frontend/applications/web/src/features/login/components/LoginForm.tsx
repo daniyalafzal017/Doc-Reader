@@ -6,6 +6,7 @@ import { Mail, Lock, Sparkles, ShieldCheck, User } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { workspaceService } from '../../workspace/services/workspaceService'
 import { queryKeys } from '../../../config/queryKeys'
+import { appRoutes } from '../../../utils/routes'
 import type { Workspace } from '../../../types/models'
 
 interface LoginFormProps {
@@ -47,14 +48,17 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         queryKeys.workspaces.detail(defaultWorkspace.id, userId),
         defaultWorkspace
       )
-      if (defaultWorkspace.defaultFolderId) {
+      if (defaultWorkspace.defaultFolderRef || defaultWorkspace.defaultFolderId) {
         navigate(
-          `/workspaces/${defaultWorkspace.id}/folders/${defaultWorkspace.defaultFolderId}`,
+          appRoutes.folder(
+            defaultWorkspace,
+            defaultWorkspace.defaultFolderRef || defaultWorkspace.defaultFolderId || ''
+          ),
           { replace: true }
         )
         return
       }
-      navigate(`/workspaces/${defaultWorkspace.id}/overview`, { replace: true })
+      navigate(appRoutes.workspaceOverview(defaultWorkspace), { replace: true })
       return
     }
 
@@ -68,12 +72,16 @@ export const LoginForm: React.FC<LoginFormProps> = ({
       navigate('/manage-workspaces', { replace: true })
       return
     }
-    if (targetWs.defaultFolderId) {
-      navigate(`/workspaces/${targetWs.id}/folders/${targetWs.defaultFolderId}`, {
-        replace: true,
-      })
+    if (targetWs.defaultFolderRef || targetWs.defaultFolderId) {
+      navigate(
+        appRoutes.folder(
+          targetWs,
+          targetWs.defaultFolderRef || targetWs.defaultFolderId || ''
+        ),
+        { replace: true }
+      )
     } else {
-      navigate(`/workspaces/${targetWs.id}/overview`, { replace: true })
+      navigate(appRoutes.workspaceOverview(targetWs), { replace: true })
     }
   }
 

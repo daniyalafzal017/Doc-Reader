@@ -6,6 +6,12 @@ import morgan from 'morgan'
 import { env } from './config/environment.js'
 import { attachUser } from './middlewares/auth.middleware.js'
 import { errorHandler, notFoundHandler } from './middlewares/error.middleware.js'
+import { opaqueIdMiddleware } from './middlewares/opaqueId.middleware.js'
+import {
+  aiRateLimiter,
+  apiRateLimiter,
+  authRateLimiter,
+} from './middlewares/rateLimit.middleware.js'
 import { responseTimeMiddleware } from './utils/response.js'
 import { healthRouter } from './modules/health/health.routes.js'
 import { authRouter, adminAuthRouter } from './modules/auth/auth.routes.js'
@@ -23,18 +29,26 @@ import { notificationsRouter } from './modules/notifications/notification.routes
 
 export function createApp() {
   const app = express()
+  app.disable('x-powered-by')
 
   if (env.isProduction || env.isStaging) {
     app.set('trust proxy', 1)
   }
 
-  app.use(helmet())
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      referrerPolicy: { policy: 'no-referrer' },
+    })
+  )
   app.use(
     compression({
       filter: (req, res) => {
         if (
           req.headers.accept?.includes('text/event-stream') ||
-          req.path.includes('/notifications/stream')
+          req.path.includes('/notifications/stream') ||
+          req.path.includes('/rag/stream') ||
+          req.path.endsWith('/stream')
         ) {
           return false
         }
@@ -55,11 +69,23 @@ export function createApp() {
       credentials: true,
     })
   )
+  morgan.token('safe-url', (req) => {
+    const raw = (req as express.Request).originalUrl || req.url || ''
+    return raw.replace(/([?&]token=)[^&]+/gi, '$1[REDACTED]')
+  })
   app.use(responseTimeMiddleware)
-  app.use(morgan(env.logFormat))
+  app.use(
+    morgan(
+      env.isProduction
+        ? ':remote-addr - :method :safe-url HTTP/:http-version :status :res[content-length] - :response-time ms'
+        : ':method :safe-url :status :response-time ms - :res[content-length]'
+    )
+  )
   app.use(express.json({ limit: '15mb' }))
   app.use(express.urlencoded({ extended: true }))
   app.use(attachUser)
+  app.use('/api', apiRateLimiter)
+  app.use(opaqueIdMiddleware)
 
   app.get('/', (_req, res) => {
     res.json({
@@ -72,8 +98,8 @@ export function createApp() {
   })
 
   app.use('/api/health', healthRouter)
-  app.use('/api/auth', authRouter)
-  app.use('/api/admin/auth', adminAuthRouter)
+  app.use('/api/auth', authRateLimiter, authRouter)
+  app.use('/api/admin/auth', authRateLimiter, adminAuthRouter)
   app.use('/api/admin', adminRouter)
   app.use('/api/users', usersRouter)
   app.use('/api/workspaces', workspacesRouter)
@@ -81,7 +107,7 @@ export function createApp() {
   app.use('/api/documents', filesRouter)
   app.use('/api/files', filesRouter)
   app.use('/api/storage', storageRouter)
-  app.use('/api/ai', aiRouter)
+  app.use('/api/ai', aiRateLimiter, aiRouter)
   app.use('/api/meetings', meetingsRouter)
   app.use('/api/trash', trashRouter)
   app.use('/api/settings', settingsRouter)

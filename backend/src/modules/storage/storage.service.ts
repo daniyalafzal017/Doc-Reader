@@ -1,22 +1,34 @@
 import { env } from '../../config/environment.js'
 import { cache } from '../../config/redis.js'
 import { listObjects } from '../../config/storage.js'
+import { assertWorkspaceMember, requireUserId } from '../../shared/auth/accessControl.js'
 import { formatBytes } from '../../utils/formatBytes.js'
 import { StorageModel } from './storage.model.js'
 import type { StorageMetricsDto } from './storage.types.js'
 
 export const StorageService = {
-  async getMetrics(workspaceId?: string): Promise<StorageMetricsDto> {
-    const key = `storage:metrics:${workspaceId || 'all'}`
+  async getMetrics(
+    workspaceId?: string,
+    actingUserId?: string
+  ): Promise<StorageMetricsDto> {
+    const uid = requireUserId(actingUserId)
+    if (workspaceId) {
+      await assertWorkspaceMember(workspaceId, uid)
+    }
+    const key = `storage:metrics:${workspaceId || 'user'}:${uid}`
     return cache.getOrSet(key, 15, async () => {
-      const stats = await StorageModel.getUsageStats(workspaceId)
+      const stats = await StorageModel.getUsageStats(workspaceId, uid)
       let bucketObjectsCount = 0
       try {
-        const objs = await listObjects(
-          workspaceId ? `workspaces/${workspaceId}/` : undefined,
-          env.storageBucket
-        )
-        bucketObjectsCount = objs.length
+        if (workspaceId) {
+          const objs = await listObjects(
+            `workspaces/${workspaceId}/`,
+            env.storageBucket
+          )
+          bucketObjectsCount = objs.length
+        } else {
+          bucketObjectsCount = stats.docsCount
+        }
       } catch {
         bucketObjectsCount = 0
       }

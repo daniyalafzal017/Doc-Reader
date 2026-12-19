@@ -9,22 +9,31 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  fetchServerSentEvents,
+  useChat,
+  type UIMessage,
+} from '@tanstack/ai-react'
 import type { MarkdownCitation } from '@packages/library'
+import { API_ENDPOINTS } from '../../../api/endpoints'
+import { env } from '../../../config/env'
+import { queryKeys } from '../../../config/queryKeys'
 import { useAuthStore } from '../../../store/useAuthStore'
+import { appRoutes } from '../../../utils/routes'
 import type { DocumentItem, FolderMember } from '../../../types/models'
 import {
   useChatMessages,
   useDeleteChatSession,
   useFolderChatSessions,
-  useRagQuery,
 } from '../hooks/useDocumentAi'
+import type { AiChatMessage, AiChatSession, RagCitation } from '../types'
 import { AssistantComposer } from './assistant/AssistantComposer'
 import { AssistantContentArea } from './assistant/AssistantContentArea'
 import { AssistantHistorySidebar } from './assistant/AssistantHistorySidebar'
 import { AssistantTopBar } from './assistant/AssistantTopBar'
 import {
   getSessionStorageKey,
-  mapDbMessagesToTurns,
   matchesCategoryFilter,
   type AssistantBoundFile,
   type AssistantBoundUser,
@@ -44,6 +53,50 @@ interface FolderAiAssistantProps {
   onBackToFiles?: () => void
 }
 
+interface RagStreamMetadata {
+  sessionId?: string
+  sessionTitle?: string
+  userMessageId?: string
+  assistantMessageId?: string
+  clientMessageId?: string
+  citations?: RagCitation[]
+  provider?: string
+  model?: string
+  latencyMs?: number
+}
+
+function getAuthToken(): string | null {
+  try {
+    const rawAuth = localStorage.getItem('intelli_auth')
+    if (rawAuth) {
+      const parsed = JSON.parse(rawAuth) as { token?: string | null }
+      if (parsed?.token) return parsed.token
+    }
+  } catch {
+    // ignore malformed storage
+  }
+  return (
+    localStorage.getItem('auth_token') ||
+    sessionStorage.getItem('auth_token') ||
+    null
+  )
+}
+
+function extractUiMessageText(msg: UIMessage): string {
+  return (msg.parts || [])
+    .map((p) => (p.type === 'text' ? p.content || '' : ''))
+    .join('')
+}
+
+function dbMessagesToUiMessages(messages: AiChatMessage[]): UIMessage[] {
+  return messages.map((m) => ({
+    id: m.id,
+    role: m.role,
+    parts: [{ type: 'text', content: m.content }],
+    createdAt: m.createdAt ? new Date(m.createdAt) : new Date(),
+  }))
+}
+
 export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
   workspaceId,
   folderId,
@@ -54,8 +107,8 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
   onBackToFiles,
 }) => {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { user } = useAuthStore()
-  const ragMutation = useRagQuery()
   const deleteSessionMutation = useDeleteChatSession(folderId)
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
@@ -81,31 +134,229 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
     useState<AssistantCategoryFilter>('all')
   const [modelChoice, setModelChoice] = useState<AssistantModelChoice>('auto')
   const [isFullscreen, setIsFullscreen] = useState(false)
-  const [optimisticTurns, setOptimisticTurns] = useState<AssistantChatTurn[]>([])
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   const [boundFiles, setBoundFiles] = useState<AssistantBoundFile[]>([])
   const [boundUsers, setBoundUsers] = useState<AssistantBoundUser[]>([])
 
+  // Extra metadata keyed by UIMessage id (keeps citations & file badges zero-flicker across turns)
+  const [citationsByMsgId, setCitationsByMsgId] = useState<Record<string, RagCitation[]>>({})
+  const [attachedFilesByMsgId, setAttachedFilesByMsgId] = useState<
+    Record<string, Array<{ id: string; name: string }>>
+  >({})
+
+  // Track which session ID is already hydrated into TanStack AI useChat so completing a turn
+  // never overwrites or flashes the live message list!
+  const hydratedSessionRef = useRef<string | null>(null)
+  const lastAskedRef = useRef<{
+    question: string
+    files: Array<{ id: string; name: string }>
+    users: Array<{ id: string; name: string }>
+  } | null>(null)
+  const messagesRef = useRef<ReadonlyArray<UIMessage>>([])
+
+  // Live refs read by fetchServerSentEvents on every send without recreating ChatClient
+  const activeSessionIdRef = useRef(activeSessionId)
+  const folderIdRef = useRef(folderId)
+  const workspaceIdRef = useRef(workspaceId)
+  const boundFilesRef = useRef(boundFiles)
+  const boundUsersRef = useRef(boundUsers)
+  const modelChoiceRef = useRef(modelChoice)
+
+  activeSessionIdRef.current = activeSessionId
+  folderIdRef.current = folderId
+  workspaceIdRef.current = workspaceId
+  boundFilesRef.current = boundFiles
+  boundUsersRef.current = boundUsers
+  modelChoiceRef.current = modelChoice
+
   // @ Mention & File Picker Popover
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(
-    null
-  )
+  const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(null)
   const [mentionQuery, setMentionQuery] = useState('')
   const [highlightedIndex, setHighlightedIndex] = useState(0)
   const [showToolsMenu, setShowToolsMenu] = useState(false)
 
+  const sseConnection = useMemo(() => {
+    const streamUrl = `${env.apiUrl.replace(/\/+$/, '')}${API_ENDPOINTS.AI.RAG_STREAM}`
+    return fetchServerSentEvents(streamUrl, () => {
+      const token = getAuthToken()
+      return {
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: {
+          data: {
+            sessionId: activeSessionIdRef.current || undefined,
+            folderId: folderIdRef.current,
+            workspaceId: workspaceIdRef.current,
+            documentIds:
+              boundFilesRef.current.length > 0
+                ? boundFilesRef.current.map((f) => f.id)
+                : undefined,
+            userIds:
+              boundUsersRef.current.length > 0
+                ? boundUsersRef.current.map((u) => u.id)
+                : undefined,
+            provider:
+              modelChoiceRef.current === 'auto'
+                ? undefined
+                : modelChoiceRef.current,
+            persist: true,
+          },
+        },
+      }
+    })
+  }, [])
+
+  const {
+    messages: uiMessages,
+    sendMessage,
+    setMessages,
+    stop,
+    isLoading: isStreaming,
+    error: streamError,
+  } = useChat({
+    threadId: `folder-${folderId}`,
+    connection: sseConnection,
+    onCustomEvent: (eventType, data) => {
+      if (eventType !== 'rag_metadata' || !data || typeof data !== 'object') return
+      const meta = data as RagStreamMetadata
+      const currentMsgs = messagesRef.current
+      const lastAssistant = [...currentMsgs].reverse().find((m) => m.role === 'assistant')
+      const lastUser = [...currentMsgs].reverse().find((m) => m.role === 'user')
+      const assistantKey = lastAssistant?.id || meta.clientMessageId || ''
+
+      if (assistantKey && Array.isArray(meta.citations) && meta.citations.length > 0) {
+        setCitationsByMsgId((prev) => ({
+          ...prev,
+          [assistantKey]: meta.citations || [],
+        }))
+      }
+      if (lastUser?.id && lastAskedRef.current?.files?.length) {
+        const filesSnap = lastAskedRef.current.files
+        setAttachedFilesByMsgId((prev) => ({
+          ...prev,
+          [lastUser.id]: filesSnap,
+        }))
+      }
+
+      if (meta.sessionId) {
+        const targetSid = meta.sessionId
+        // Mark as hydrated BEFORE setting activeSessionId so React Query never overwrites live turns
+        hydratedSessionRef.current = targetSid
+        if (targetSid !== activeSessionIdRef.current) {
+          setActiveSessionId(targetSid)
+        }
+
+        // Update React Query cache synchronously (zero flash / zero refetch blank-out!)
+        const userText = lastUser ? extractUiMessageText(lastUser) : lastAskedRef.current?.question || ''
+        const assistantText = lastAssistant ? extractUiMessageText(lastAssistant) : ''
+        const nowIso = new Date().toISOString()
+
+        queryClient.setQueryData<
+          { session: AiChatSession; data: AiChatMessage[]; pagination: unknown } | undefined
+        >(queryKeys.ai.chatMessages(targetSid), (old) => {
+          const existing = old?.data ? [...old.data] : []
+          const seenIds = new Set(existing.map((m) => m.id))
+
+          const newUserId = meta.userMessageId || lastUser?.id
+          if (newUserId && userText && !seenIds.has(newUserId)) {
+            existing.push({
+              id: newUserId,
+              sessionId: targetSid,
+              role: 'user',
+              content: userText,
+              attachedFiles: lastAskedRef.current?.files || [],
+              attachedUsers: lastAskedRef.current?.users || [],
+              citations: [],
+              latencyMs: 0,
+              createdAt: nowIso,
+            })
+            seenIds.add(newUserId)
+          }
+
+          const newAsstId = meta.assistantMessageId || lastAssistant?.id
+          if (newAsstId && assistantText && !seenIds.has(newAsstId)) {
+            existing.push({
+              id: newAsstId,
+              sessionId: targetSid,
+              role: 'assistant',
+              content: assistantText,
+              attachedFiles: [],
+              attachedUsers: [],
+              citations: meta.citations || [],
+              provider: meta.provider || null,
+              model: meta.model || null,
+              latencyMs: meta.latencyMs || 0,
+              createdAt: nowIso,
+            })
+          }
+
+          if (!old) {
+            return {
+              session: {
+                id: targetSid,
+                userId: user?.id || '',
+                workspaceId: workspaceIdRef.current,
+                folderId: folderIdRef.current,
+                title: meta.sessionTitle || userText.slice(0, 64) || 'New chat',
+                messageCount: existing.length,
+                lastMessagePreview: assistantText.slice(0, 120),
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              },
+              data: existing,
+              pagination: {
+                page: 1,
+                limit: 100,
+                total: existing.length,
+                totalPages: 1,
+                hasNextPage: false,
+                hasPrevPage: false,
+              },
+            }
+          }
+          return { ...old, data: existing }
+        })
+
+        // Refresh ONLY the sidebar session list (not the active thread!)
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.ai.chats(folderIdRef.current),
+        })
+      }
+    },
+    onError: (err) => {
+      setErrorMsg(err?.message || 'Unable to stream response right now.')
+    },
+  })
+
+  messagesRef.current = uiMessages
+
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem(getSessionStorageKey(folderId))
-      setActiveSessionId(saved)
-    } catch {
-      setActiveSessionId(null)
+    if (streamError) {
+      setErrorMsg(streamError.message || 'Unable to stream response right now.')
     }
-    setOptimisticTurns([])
+  }, [streamError])
+
+  // Reset chat when switching folders
+  useEffect(() => {
+    stop()
+    let saved: string | null = null
+    try {
+      saved = sessionStorage.getItem(getSessionStorageKey(folderId))
+    } catch {
+      saved = null
+    }
+    hydratedSessionRef.current = null
+    setActiveSessionId(saved)
+    setMessages([])
+    setCitationsByMsgId({})
+    setAttachedFilesByMsgId({})
     setErrorMsg(null)
-  }, [folderId])
+  }, [folderId, setMessages, stop])
 
   useEffect(() => {
     try {
@@ -119,21 +370,39 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
     }
   }, [folderId, activeSessionId])
 
+  // Hydrate messages from DB ONLY when switching to a different persisted session
   useEffect(() => {
-    if (messagesPage?.data && !ragMutation.isPending) {
-      setOptimisticTurns([])
-    }
-  }, [messagesPage?.data, ragMutation.isPending])
+    if (!activeSessionId || isStreaming) return
+    if (hydratedSessionRef.current === activeSessionId) return
+    if (!messagesPage?.data) return
 
-  const persistedTurns = useMemo(
-    () => mapDbMessagesToTurns(messagesPage?.data),
-    [messagesPage?.data]
-  )
+    hydratedSessionRef.current = activeSessionId
+    const nextCiteMap: Record<string, RagCitation[]> = {}
+    const nextAttachMap: Record<string, Array<{ id: string; name: string }>> = {}
+
+    for (const m of messagesPage.data) {
+      if (m.citations && m.citations.length > 0) {
+        nextCiteMap[m.id] = m.citations
+      }
+      if (m.attachedFiles && m.attachedFiles.length > 0) {
+        nextAttachMap[m.id] = m.attachedFiles
+      }
+    }
+
+    setCitationsByMsgId(nextCiteMap)
+    setAttachedFilesByMsgId(nextAttachMap)
+    setMessages(dbMessagesToUiMessages(messagesPage.data))
+  }, [activeSessionId, messagesPage?.data, isStreaming, setMessages])
 
   const turns = useMemo<AssistantChatTurn[]>(() => {
-    if (optimisticTurns.length === 0) return persistedTurns
-    return [...persistedTurns, ...optimisticTurns]
-  }, [persistedTurns, optimisticTurns])
+    return uiMessages.map((m) => ({
+      id: m.id,
+      role: m.role === 'assistant' ? 'assistant' : 'user',
+      content: extractUiMessageText(m),
+      attachedFiles: attachedFilesByMsgId[m.id],
+      citations: citationsByMsgId[m.id],
+    }))
+  }, [uiMessages, attachedFilesByMsgId, citationsByMsgId])
 
   const firstName = useMemo(() => {
     const raw = (user?.name || 'there').trim()
@@ -236,8 +505,7 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
     if (mentionTriggerIndex !== null) {
       const prefix = question.slice(0, mentionTriggerIndex).replace(/\s+$/, '')
       const suffix = question.slice(caret).replace(/^\s+/, '')
-      const nextText =
-        prefix && suffix ? `${prefix} ${suffix}` : prefix || suffix
+      const nextText = prefix && suffix ? `${prefix} ${suffix}` : prefix || suffix
       setQuestion(nextText)
     }
 
@@ -281,16 +549,24 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
   }
 
   const handleNewChat = () => {
+    stop()
+    hydratedSessionRef.current = null
     setActiveSessionId(null)
-    setOptimisticTurns([])
+    setMessages([])
+    setCitationsByMsgId({})
+    setAttachedFilesByMsgId({})
     setErrorMsg(null)
     setShowHistory(false)
     requestAnimationFrame(() => inputRef.current?.focus())
   }
 
   const handleSelectSession = (sessionId: string) => {
+    stop()
+    hydratedSessionRef.current = null
     setActiveSessionId(sessionId)
-    setOptimisticTurns([])
+    setMessages([])
+    setCitationsByMsgId({})
+    setAttachedFilesByMsgId({})
     setErrorMsg(null)
     if (window.innerWidth < 768) {
       setShowHistory(false)
@@ -301,8 +577,12 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
     try {
       await deleteSessionMutation.mutateAsync(sessionId)
       if (activeSessionId === sessionId) {
+        stop()
+        hydratedSessionRef.current = null
         setActiveSessionId(null)
-        setOptimisticTurns([])
+        setMessages([])
+        setCitationsByMsgId({})
+        setAttachedFilesByMsgId({})
       }
     } catch {
       // handled cleanly by mutation
@@ -311,7 +591,7 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
 
   const askQuestion = async (rawText: string) => {
     const clean = rawText.trim()
-    if (!clean || ragMutation.isPending) return
+    if (!clean || isStreaming) return
 
     setErrorMsg(null)
     setPickerOpen(false)
@@ -319,48 +599,18 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
     setMentionTriggerIndex(null)
     setMentionQuery('')
 
-    const effectiveDocIds = boundFiles.map((f) => f.id)
-    const effectiveUserIds = boundUsers.map((u) => u.id)
-
-    const userTurn: AssistantChatTurn = {
-      id: `opt-u-${Date.now()}`,
-      role: 'user',
-      content: clean,
-      attachedFiles: boundFiles.map((f) => ({ id: f.id, name: f.name })),
+    lastAskedRef.current = {
+      question: clean,
+      files: boundFiles.map((f) => ({ id: f.id, name: f.name })),
+      users: boundUsers.map((u) => ({ id: u.id, name: u.name })),
     }
 
-    setOptimisticTurns((prev) => [...prev, userTurn])
     setQuestion('')
-
     try {
-      const res = await ragMutation.mutateAsync({
-        question: clean,
-        sessionId: activeSessionId || undefined,
-        persist: true,
-        folderId,
-        workspaceId,
-        documentIds: effectiveDocIds.length > 0 ? effectiveDocIds : undefined,
-        userIds: effectiveUserIds.length > 0 ? effectiveUserIds : undefined,
-        provider: modelChoice === 'auto' ? undefined : modelChoice,
-        history: turns.slice(-6).map((t) => ({ role: t.role, content: t.content })),
-      })
-
-      if (res.sessionId && res.sessionId !== activeSessionId) {
-        setActiveSessionId(res.sessionId)
-      }
-
-      setOptimisticTurns((prev) => [
-        ...prev,
-        {
-          id: res.assistantMessageId || `opt-a-${Date.now()}`,
-          role: 'assistant',
-          content: res.answer,
-          citations: res.citations,
-        },
-      ])
+      await sendMessage(clean)
     } catch (err: unknown) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to generate response right now.'
+        err instanceof Error ? err.message : 'Unable to stream response right now.'
       )
     }
   }
@@ -465,12 +715,13 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
           turns={turns}
           isMessagesLoading={isMessagesLoading}
           hasActiveSession={Boolean(activeSessionId)}
-          isPending={ragMutation.isPending}
+          isPending={isStreaming}
           onOpenCitation={(cite: MarkdownCitation) => {
             setIsFullscreen(false)
-            const ws = cite.workspaceId || workspaceId
-            const fld = cite.folderId || folderId
-            navigate(`/workspaces/${ws}/folders/${fld}/files/${cite.documentId}`)
+            const ws = cite.workspaceRef || cite.workspaceId || workspaceId
+            const fld = cite.folderRef || cite.folderId || folderId
+            const doc = cite.documentRef || cite.documentId
+            navigate(appRoutes.content(ws, fld, doc))
           }}
         />
 
@@ -481,7 +732,8 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
           onChangeQuestion={handleInputChange}
           onKeyDown={handleKeyDown}
           onSubmit={handleSubmit}
-          isPending={ragMutation.isPending}
+          onStop={stop}
+          isPending={isStreaming}
           hasConversation={hasConversation}
           errorMsg={errorMsg}
           boundFiles={boundFiles}

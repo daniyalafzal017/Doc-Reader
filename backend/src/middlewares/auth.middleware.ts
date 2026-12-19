@@ -31,8 +31,11 @@ export async function attachUser(
 ): Promise<void> {
   try {
     const authHeader = req.headers.authorization
+    const allowQueryToken = req.path === '/api/notifications/stream'
     const queryToken =
-      typeof req.query?.token === 'string' ? req.query.token.trim() : undefined
+      allowQueryToken && typeof req.query?.token === 'string'
+        ? req.query.token.trim()
+        : undefined
     const bearerToken = authHeader?.startsWith('Bearer ')
       ? authHeader.slice(7).trim()
       : queryToken || undefined
@@ -62,8 +65,13 @@ export async function attachUser(
             [claims.sub || '', claims.email || '']
           )
           const profile = profileRes.rows[0]
+          const resolvedId = profile?.id || claims.sub
+          if (!resolvedId) {
+            next()
+            return
+          }
           const resolved: RequestUser = {
-            id: profile?.id || claims.sub || 'usr-1',
+            id: resolvedId,
             email: profile?.email || claims.email || '',
             name: profile?.name || claims.name || 'User',
             role: profile?.role || claims.role || 'user',

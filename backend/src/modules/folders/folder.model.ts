@@ -2,6 +2,7 @@ import { query } from '../../config/database.js'
 import { getFolderPermissions } from '../../shared/constants/roles.js'
 import type { PaginationParams } from '../../shared/types/common.types.js'
 import { formatBytes } from '../../utils/formatBytes.js'
+import { sealResourceId } from '../../utils/opaqueId.js'
 import type {
   FolderDocumentSummaryDto,
   FolderDto,
@@ -36,8 +37,11 @@ function mapDocRow(d: DocWithAuthorRow): FolderDocumentSummaryDto {
   const bytes = Number(d.size_bytes || 0)
   return {
     id: d.id,
+    ref: sealResourceId('doc', d.id),
     folderId: d.folder_id,
+    folderRef: sealResourceId('fld', d.folder_id),
     workspaceId: d.workspace_id,
+    workspaceRef: sealResourceId('ws', d.workspace_id),
     name: d.name,
     extension: d.extension,
     fileCategory: d.file_category || 'other',
@@ -52,8 +56,8 @@ function mapDocRow(d: DocWithAuthorRow): FolderDocumentSummaryDto {
     createdAt: d.created_at,
     updatedAt: d.updated_at,
     author: {
-      id: d.author_id || 'usr-1',
-      name: d.author_name || 'Alex River',
+      id: d.author_id || '',
+      name: d.author_name || 'Member',
       email: d.author_email || '',
       avatar: d.author_avatar || '',
     },
@@ -112,7 +116,9 @@ async function hydrateFoldersBatch(
 
     return {
       id: f.id,
+      ref: sealResourceId('fld', f.id),
       workspaceId: f.workspace_id,
+      workspaceRef: sealResourceId('ws', f.workspace_id),
       name: f.name,
       avatar: f.avatar || '',
       coverImage: f.cover_image || '',
@@ -123,7 +129,8 @@ async function hydrateFoldersBatch(
       filesCount: docCountByFolder.get(f.id) || 0,
       membersCount: mStats?.membersCount || 0,
       creator: {
-        id: f.creator_id || 'usr-1',
+        id: f.creator_id || '',
+        ref: f.creator_id ? sealResourceId('usr', f.creator_id) : undefined,
         name: f.creator_name || 'Workspace Owner',
         email: f.creator_email || '',
         avatar: f.creator_avatar || '',
@@ -298,6 +305,7 @@ export const FolderModel = {
 
     const items = membersRes.rows.map((m) => ({
       userId: m.user_id,
+      userRef: sealResourceId('usr', m.user_id),
       name: m.name || m.user_id,
       email: m.email || '',
       avatar: m.avatar || '',

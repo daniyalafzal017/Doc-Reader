@@ -40,7 +40,7 @@ export const AccordionTrigger = React.forwardRef<
       {!hideChevron && (
         <ChevronDown
           className={cn(
-            'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-foreground',
+            'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-300 ease-out group-hover:text-foreground',
             chevronClassName
           )}
         />
@@ -56,10 +56,7 @@ export const AccordionContent = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <RadixAccordion.Content
     ref={ref}
-    className={cn(
-      'overflow-hidden text-xs transition-all data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down',
-      className
-    )}
+    className="overflow-hidden text-xs will-change-[height,opacity] data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down"
     {...props}
   >
     <div className={cn('pb-2 pt-1', className)}>{children}</div>

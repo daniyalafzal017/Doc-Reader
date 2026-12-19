@@ -30,6 +30,7 @@ import {
   Spinner,
 } from "@packages/library";
 import { queryKeys } from "../../../config/queryKeys";
+import { appRoutes } from "../../../utils/routes";
 import { BulkMoveModal } from "../../../components/common/BulkMoveModal";
 import { folderService } from "../../folders/services/folderService";
 import { useManageWorkspaceDetail } from "../hooks/useManageWorkspaces";
@@ -463,7 +464,7 @@ export const ManageWorkspaceDetailPage: FC = () => {
                   id: "open-overview",
                   label: "Open Workspace Overview",
                   icon: <Folder className="h-3.5 w-3.5" />,
-                  onClick: () => navigate(`/workspaces/${workspace.id}/overview`),
+                  onClick: () => navigate(appRoutes.workspaceOverview(workspace)),
                 },
                 {
                   id: "upload-avatar",
@@ -622,7 +623,7 @@ export const ManageWorkspaceDetailPage: FC = () => {
                   <div
                     key={folder.id}
                     onClick={() =>
-                      navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)
+                      navigate(appRoutes.folder(workspace, folder))
                     }
                     className={`group rounded-2xl border bg-card p-5 transition-all cursor-pointer flex flex-col justify-between space-y-4 shadow-xs hover:shadow-md ${
                       isSelected
@@ -676,7 +677,7 @@ export const ManageWorkspaceDetailPage: FC = () => {
                                 label: "Open Folder",
                                 icon: <Folder className="h-3.5 w-3.5" />,
                                 onClick: () =>
-                                  navigate(`/workspaces/${workspace.id}/folders/${folder.id}`),
+                                  navigate(appRoutes.folder(workspace, folder)),
                               },
                               {
                                 id: "move",
@@ -767,7 +768,7 @@ export const ManageWorkspaceDetailPage: FC = () => {
               {members.map((member) => (
                 <div
                   key={member.userId}
-                  onClick={() => navigate(`/users/${member.userId}`)}
+                  onClick={() => navigate(appRoutes.user(member.userRef || member.userId))}
                   className="p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">

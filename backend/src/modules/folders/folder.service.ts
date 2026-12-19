@@ -9,7 +9,13 @@ import {
   hasFolderPermission,
   type FolderPermissionSet,
 } from '../../shared/constants/roles.js'
+import {
+  assertFolderAccess,
+  assertWorkspaceMember,
+  requireUserId,
+} from '../../shared/auth/accessControl.js'
 import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
+import { generateSecureId, sealResourceId } from '../../utils/opaqueId.js'
 import {
   storeEntityImage,
   type EntityImageKind,
@@ -38,17 +44,16 @@ async function assertFolderPermission(
   permission: keyof FolderPermissionSet,
   errorMessage: string
 ): Promise<FolderRow> {
+  const uid = requireUserId(actingUserId)
   const folder = await FolderModel.findRawById(folderId)
-  if (!folder) throw new HttpError(404, `Folder not found: ${folderId}`)
-
-  if (!actingUserId) return folder
+  if (!folder) throw new HttpError(404, 'Folder not found')
 
   // Folder creator always holds full permissions in the folder
-  if (folder.creator_id === actingUserId) {
+  if (folder.creator_id === uid) {
     return folder
   }
 
-  const role = await FolderModel.resolveUserRole(folderId, actingUserId)
+  const role = await FolderModel.resolveUserRole(folderId, uid)
   if (!hasFolderPermission(role, permission)) {
     throw new HttpError(403, errorMessage)
   }
@@ -62,11 +67,13 @@ export const FolderService = {
     currentUserId?: string,
     params: PaginationParams = DEFAULT_PAGINATION
   ): Promise<PaginatedResponse<FolderDto>> {
-    const key = `folders:ws:${workspaceId}:${currentUserId || 'anon'}:p${params.page}:l${params.limit}:s${params.search || ''}`
+    const uid = requireUserId(currentUserId)
+    await assertWorkspaceMember(workspaceId, uid)
+    const key = `folders:ws:${workspaceId}:${uid}:p${params.page}:l${params.limit}:s${params.search || ''}`
     return cache.getOrSet(key, 30, async () => {
       const { items, total } = await FolderModel.findByWorkspaceId(
         workspaceId,
-        currentUserId,
+        uid,
         params
       )
       return buildPaginatedResponse(items, total, params.page, params.limit)
@@ -74,16 +81,12 @@ export const FolderService = {
   },
 
   async getById(folderId: string, currentUserId?: string): Promise<FolderDto> {
-    await assertFolderPermission(
-      folderId,
-      currentUserId,
-      'canViewFiles',
-      'You do not have access to this folder.'
-    )
-    const key = `folders:detail:${folderId}:${currentUserId || 'anon'}`
+    const uid = requireUserId(currentUserId)
+    await assertFolderAccess(folderId, uid, 'canViewFiles')
+    const key = `folders:detail:${folderId}:${uid}`
     return cache.getOrSet(key, 30, async () => {
-      const folder = await FolderModel.findById(folderId, currentUserId)
-      if (!folder) throw new HttpError(404, `Folder not found: ${folderId}`)
+      const folder = await FolderModel.findById(folderId, uid)
+      if (!folder) throw new HttpError(404, 'Folder not found')
       return folder
     })
   },
@@ -94,17 +97,19 @@ export const FolderService = {
     creatorId: string,
     creatorName?: string
   ): Promise<FolderDto> {
-    const ws = await WorkspaceModel.findById(workspaceId)
-    if (!ws) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
+    const uid = requireUserId(creatorId)
+    await assertWorkspaceMember(workspaceId, uid)
+    const ws = await WorkspaceModel.findById(workspaceId, uid)
+    if (!ws) throw new HttpError(404, 'Workspace not found')
 
-    const id = `f-${Date.now()}`
+    const id = generateSecureId('f')
     await FolderModel.create({
       id,
       workspaceId,
       name: input.name,
       description: input.description || '',
       isPrivate: Boolean(input.isPrivate),
-      creatorId,
+      creatorId: uid,
     })
 
     if (input.members && input.members.length > 0) {
@@ -415,13 +420,14 @@ export const FolderService = {
 
     const previousKey =
       kind === 'avatar' ? folder.avatar_storage_key : folder.cover_storage_key
+    const sealedFolderId = sealResourceId('fld', folderId)
     const { publicUrl, storageKey } = await storeEntityImage({
       prefix: 'folders',
       entityId: folderId,
       kind,
       file,
       originBaseUrl,
-      apiPath: `/api/folders/${folderId}/${kind}`,
+      apiPath: `/api/folders/${sealedFolderId}/${kind}`,
       previousStorageKey: previousKey,
     })
 
@@ -481,14 +487,9 @@ export const FolderService = {
     movedIds: string[]
     targetWorkspaceId: string
   }> {
+    const uid = requireUserId(actingUserId)
     const uniqueIds = Array.from(new Set(folderIds.filter(Boolean)))
-    const targetWs = await WorkspaceModel.findById(targetWorkspaceId, actingUserId)
-    if (!targetWs) {
-      throw new HttpError(404, `Target workspace not found: ${targetWorkspaceId}`)
-    }
-    if (actingUserId && !targetWs.currentUserRole && targetWs.ownerId !== actingUserId) {
-      throw new HttpError(403, 'You do not have access to the target workspace.')
-    }
+    await assertWorkspaceMember(targetWorkspaceId, uid)
 
     const movableIds: string[] = []
     let skippedCount = 0

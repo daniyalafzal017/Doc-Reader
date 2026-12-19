@@ -27,6 +27,7 @@ import {
   useWorkspaces,
 } from '../../workspace/hooks/useWorkspace'
 import { PaginationControls } from '../../../components/common/PaginationControls'
+import { appRoutes } from '../../../utils/routes'
 
 export const SettingsPage: FC = () => {
   const navigate = useNavigate()
@@ -408,7 +409,7 @@ export const SettingsPage: FC = () => {
                   {members.map((member) => (
                     <div
                       key={member.userId}
-                      onClick={() => navigate(`/users/${member.userId}`)}
+                      onClick={() => navigate(appRoutes.user(member.userRef || member.userId))}
                       className="p-3 rounded-lg border border-border bg-background flex items-center justify-between text-xs cursor-pointer hover:border-primary/40 hover:bg-muted/30 transition-colors"
                     >
                       <div className="flex items-center gap-2.5">

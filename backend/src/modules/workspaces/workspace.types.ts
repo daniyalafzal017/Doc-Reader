@@ -22,6 +22,7 @@ export interface WorkspaceRow {
 
 export interface WorkspaceMemberDto {
   userId: string
+  userRef?: string
   name: string
   email: string
   avatar: string
@@ -32,6 +33,7 @@ export interface WorkspaceMemberDto {
 
 export interface WorkspaceDto {
   id: string
+  ref: string
   ownerId: string
   name: string
   slug: string
@@ -47,6 +49,7 @@ export interface WorkspaceDto {
   updatedAt: string
   currentUserRole: WorkspaceRole | string
   defaultFolderId: string | null
+  defaultFolderRef: string | null
   foldersCount: number
   membersCount: number
   filesCount: number

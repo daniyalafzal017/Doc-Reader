@@ -13,43 +13,53 @@ import {
 
 export const workspacesRouter = Router()
 
-workspacesRouter.get('/', WorkspaceController.list)
+workspacesRouter.get('/', requireAuth, WorkspaceController.list)
 workspacesRouter.post(
   '/',
+  requireAuth,
   validate({ body: createWorkspaceBodySchema }),
   WorkspaceController.create
 )
 workspacesRouter.post(
   '/bulk-delete',
+  requireAuth,
   validate({ body: bulkDeleteWorkspacesBodySchema }),
   WorkspaceController.bulkDelete
 )
-workspacesRouter.get('/:workspaceId', WorkspaceController.getById)
+workspacesRouter.get('/:workspaceId', requireAuth, WorkspaceController.getById)
 workspacesRouter.put(
   '/:workspaceId',
+  requireAuth,
   validate({ body: updateWorkspaceBodySchema }),
   WorkspaceController.update
 )
 workspacesRouter.patch(
   '/:workspaceId',
+  requireAuth,
   validate({ body: updateWorkspaceBodySchema }),
   WorkspaceController.update
 )
-workspacesRouter.delete('/:workspaceId', WorkspaceController.remove)
+workspacesRouter.delete('/:workspaceId', requireAuth, WorkspaceController.remove)
 
-workspacesRouter.get('/:workspaceId/members', WorkspaceController.listMembers)
+workspacesRouter.get('/:workspaceId/members', requireAuth, WorkspaceController.listMembers)
 workspacesRouter.post(
   '/:workspaceId/members',
+  requireAuth,
   validate({ body: addWorkspaceMemberBodySchema }),
   WorkspaceController.addMember
 )
 workspacesRouter.patch(
   '/:workspaceId/members/:userId',
+  requireAuth,
   validate({ body: updateWorkspaceMemberBodySchema }),
   WorkspaceController.updateMemberRole
 )
-workspacesRouter.delete('/:workspaceId/members/:userId', WorkspaceController.removeMember)
-workspacesRouter.post('/:workspaceId/leave', WorkspaceController.leave)
+workspacesRouter.delete(
+  '/:workspaceId/members/:userId',
+  requireAuth,
+  WorkspaceController.removeMember
+)
+workspacesRouter.post('/:workspaceId/leave', requireAuth, WorkspaceController.leave)
 
 // Workspace avatar & cover image routes (Neon Object Storage)
 workspacesRouter.post(

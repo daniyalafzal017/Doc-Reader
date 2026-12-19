@@ -6,6 +6,7 @@ import type { AdminNavKey } from '../../../components/layout/AdminSidebar'
 import { useAdmin } from '../hooks/useAdmin'
 import { PaginationControls } from '../../../components/common/PaginationControls'
 import { formatBytes } from '../../../types/models'
+import { appRoutes } from '../../../utils/routes'
 import {
   BarChart3,
   Layers,
@@ -316,7 +317,7 @@ export const AdminDashboardPage: FC = () => {
                         </td>
                         <td className="px-5 py-3.5 text-right">
                           <button
-                            onClick={() => navigate(`/manage-workspaces/${ws.id}`)}
+                            onClick={() => navigate(appRoutes.manageWorkspace(ws))}
                             className="text-primary hover:underline font-semibold"
                           >
                             Inspect

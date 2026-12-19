@@ -39,13 +39,16 @@ export const FileController = {
   search: asyncHandler(async (req: Request, res: Response) => {
     const queryInput = req.query as SearchFilesInput
     const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)
-    const files = await FileService.search({
-      ...queryInput,
-      page: pagination.page,
-      limit: pagination.limit,
-      offset: pagination.offset,
-      search: pagination.search,
-    })
+    const files = await FileService.search(
+      {
+        ...queryInput,
+        page: pagination.page,
+        limit: pagination.limit,
+        offset: pagination.offset,
+        search: pagination.search,
+      },
+      req.user?.id
+    )
     res.json(files)
   }),
 

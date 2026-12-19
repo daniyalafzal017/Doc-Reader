@@ -17,6 +17,7 @@ import {
 import { useMeetings } from '../hooks/useMeetings'
 import { useWorkspaceMembers, useWorkspaces } from '../../workspace/hooks/useWorkspace'
 import { PaginationControls } from '../../../components/common/PaginationControls'
+import { appRoutes } from '../../../utils/routes'
 import type { MeetingSession } from '../types'
 
 export const MeetingsPage: FC = () => {
@@ -204,7 +205,7 @@ export const MeetingsPage: FC = () => {
             {meetings.map((m) => (
               <div
                 key={m.id}
-                onClick={() => navigate(`/meetings/${m.id}`)}
+                onClick={() => navigate(appRoutes.meeting(m))}
                 className="p-4 rounded-xl border border-border bg-card hover:border-primary/40 hover:bg-muted/30 transition-all cursor-pointer flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
@@ -244,7 +245,7 @@ export const MeetingsPage: FC = () => {
                     size="sm"
                     onClick={(e) => {
                       e.stopPropagation()
-                      navigate(`/meetings/${m.id}`)
+                      navigate(appRoutes.meeting(m))
                     }}
                   >
                     Details

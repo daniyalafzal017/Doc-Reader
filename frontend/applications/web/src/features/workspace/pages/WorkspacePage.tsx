@@ -44,6 +44,7 @@ import {
   type TableColumn,
 } from '@packages/library'
 import { queryKeys } from '../../../config/queryKeys'
+import { appRoutes } from '../../../utils/routes'
 import { BulkMoveModal } from '../../../components/common/BulkMoveModal'
 import { useAuthStore } from '../../../store/useAuthStore'
 import { folderService } from '../../folders/services/folderService'
@@ -276,7 +277,7 @@ export const WorkspacePage: FC = () => {
       setFolderDescription('')
       setFolderPrivate(false)
       clearPendingFolderImage()
-      navigate(`/workspaces/${workspace.id}/folders/${created.id}`)
+      navigate(appRoutes.folder(workspace, created))
     } catch (err: unknown) {
       setModalError(err instanceof Error ? err.message : 'Failed to create folder.')
     }
@@ -290,7 +291,7 @@ export const WorkspacePage: FC = () => {
         id: 'open',
         label: 'Open Folder',
         icon: <Folder className="h-3.5 w-3.5" />,
-        onClick: () => navigate(`/workspaces/${workspace.id}/folders/${folder.id}`),
+        onClick: () => navigate(appRoutes.folder(workspace, folder)),
       },
       {
         id: 'move',
@@ -515,7 +516,7 @@ export const WorkspacePage: FC = () => {
           <ThemeButton
             variant="outline"
             size="sm"
-            onClick={() => navigate(`/manage-workspaces/${workspace.id}`)}
+            onClick={() => navigate(appRoutes.manageWorkspace(workspace))}
           >
             Manage Space
           </ThemeButton>
@@ -671,7 +672,7 @@ export const WorkspacePage: FC = () => {
               onToggleRow={(id, checked) => toggleFolderSelect(String(id), checked)}
               onToggleAll={toggleAllVisibleFolders}
               onRowClick={(folder) =>
-                navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)
+                navigate(appRoutes.folder(workspace, folder))
               }
             />
           </div>
@@ -683,7 +684,7 @@ export const WorkspacePage: FC = () => {
                 <div
                   key={folder.id}
                   onClick={() =>
-                    navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)
+                    navigate(appRoutes.folder(workspace, folder))
                   }
                   className={`group rounded-2xl border bg-card overflow-hidden hover:shadow-md transition-all cursor-pointer flex flex-col justify-between shadow-xs ${
                     isSelected

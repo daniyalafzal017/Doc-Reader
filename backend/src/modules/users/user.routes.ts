@@ -10,7 +10,7 @@ import {
 
 export const usersRouter = Router()
 
-usersRouter.get('/', validate({ query: listUsersQuerySchema }), UserController.list)
+usersRouter.get('/', requireAuth, validate({ query: listUsersQuerySchema }), UserController.list)
 
 usersRouter.get('/me', requireAuth, UserController.getMe)
 usersRouter.patch(
@@ -27,4 +27,4 @@ usersRouter.delete('/me/cover', requireAuth, UserController.removeCover)
 usersRouter.get('/:userId/avatar', UserController.getAvatar)
 usersRouter.get('/:userId/cover', UserController.getCover)
 usersRouter.get('/:userId/shared', requireAuth, UserController.getShared)
-usersRouter.get('/:userId', UserController.getById)
+usersRouter.get('/:userId', requireAuth, UserController.getById)

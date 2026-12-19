@@ -6,6 +6,10 @@ import {
 } from '../../config/ai.js'
 import { env } from '../../config/environment.js'
 import { cache } from '../../config/redis.js'
+import {
+  assertWorkspaceMember,
+  requireUserId,
+} from '../../shared/auth/accessControl.js'
 import { AiModel } from './ai.model.js'
 import type { ChatRequestInput } from './ai.types.js'
 
@@ -60,7 +64,11 @@ export const AiService = {
     })
   },
 
-  async chat(input: ChatRequestInput, userId = 'usr-1') {
+  async chat(input: ChatRequestInput, userId?: string) {
+    const uid = requireUserId(userId)
+    if (input.workspaceId) {
+      await assertWorkspaceMember(input.workspaceId, uid)
+    }
     const resolvedMessages =
       input.messages && input.messages.length > 0
         ? input.messages
@@ -78,8 +86,8 @@ export const AiService = {
       })
 
       await AiModel.logUsage({
-        userId,
-        workspaceId: input.workspaceId || 'ws-1',
+        userId: uid,
+        workspaceId: input.workspaceId || '',
         provider: result.provider,
         model: result.model,
         promptTokens: result.usage?.promptTokens,
@@ -94,8 +102,8 @@ export const AiService = {
       const message = err instanceof Error ? err.message : 'AI inference failed'
 
       await AiModel.logUsage({
-        userId,
-        workspaceId: input.workspaceId || 'ws-1',
+        userId: uid,
+        workspaceId: input.workspaceId || '',
         provider: chosenProvider,
         model: input.model || 'default',
         latencyMs,

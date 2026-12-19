@@ -1,21 +1,44 @@
 import { randomUUID } from 'node:crypto'
 import { query } from '../../config/database.js'
 import type { PaginationParams } from '../../shared/types/common.types.js'
+import { sealResourceId, type ResourceIdKind } from '../../utils/opaqueId.js'
 import type {
   NotificationDto,
   NotificationRow,
 } from './notification.types.js'
 
+function entityTypeToKind(entityType: string): ResourceIdKind | null {
+  switch (entityType) {
+    case 'file':
+    case 'document':
+      return 'doc'
+    case 'folder':
+      return 'fld'
+    case 'workspace':
+      return 'ws'
+    case 'meeting':
+      return 'meet'
+    case 'user':
+      return 'usr'
+    default:
+      return null
+  }
+}
+
 function toNotificationDto(row: NotificationRow): NotificationDto {
+  const kind = entityTypeToKind(row.entity_type)
   return {
     id: row.id,
     recipientUserId: row.recipient_user_id,
     actorUserId: row.actor_user_id,
     actorName: row.actor_name,
     workspaceId: row.workspace_id,
+    workspaceRef: row.workspace_id ? sealResourceId('ws', row.workspace_id) : null,
     folderId: row.folder_id,
+    folderRef: row.folder_id ? sealResourceId('fld', row.folder_id) : null,
     entityType: row.entity_type,
     entityId: row.entity_id,
+    entityRef: row.entity_id && kind ? sealResourceId(kind, row.entity_id) : null,
     eventType: row.event_type,
     title: row.title,
     message: row.message,

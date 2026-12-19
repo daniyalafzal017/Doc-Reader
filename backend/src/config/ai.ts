@@ -318,6 +318,140 @@ export async function chatCompletion(params: {
   throw lastError instanceof Error ? lastError : new Error('All AI providers failed')
 }
 
+export type StreamCompletionEvent =
+  | { type: 'delta'; delta: string; provider: AiProviderId; model: string }
+  | { type: 'done'; provider: AiProviderId; model: string; latencyMs: number }
+
+/**
+ * Streams chat completion tokens live with automatic free-provider failover.
+ * Failover occurs only if a provider errors before emitting any text delta.
+ */
+export async function* chatCompletionStream(params: {
+  provider?: AiProviderId
+  model?: string
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+  temperature?: number
+  signal?: AbortSignal
+}): AsyncGenerator<StreamCompletionEvent, void, unknown> {
+  const providerOrder = getConfiguredFreeProviders(params.provider)
+  if (providerOrder.length === 0) {
+    providerOrder.push(params.provider || env.defaultAiProvider || 'neon')
+  }
+
+  const defaultModelByProvider: Record<AiProviderId, string> = {
+    neon: 'gemini-3-flash',
+    groq: FREE_PROVIDER_MODELS.groq.text,
+    gemini: FREE_PROVIDER_MODELS.gemini.text,
+    openrouter: FREE_PROVIDER_MODELS.openrouter.text,
+  }
+
+  const start = Date.now()
+  let lastError: unknown
+
+  for (const provider of providerOrder) {
+    if (params.signal?.aborted) return
+
+    const preferredModel =
+      provider === (params.provider || providerOrder[0]) && params.model
+        ? params.model
+        : defaultModelByProvider[provider]
+
+    let emittedAny = false
+
+    try {
+      if (provider === 'gemini') {
+        const ai = getGoogleGenAiClient()
+        const systemMsg = params.messages
+          .filter((m) => m.role === 'system')
+          .map((m) => m.content)
+          .join('\n\n')
+        const nonSystem = params.messages.filter((m) => m.role !== 'system')
+        const contents =
+          nonSystem.length === 1 && nonSystem[0].role === 'user'
+            ? nonSystem[0].content
+            : nonSystem.map((m) => ({
+                role: m.role === 'assistant' ? 'model' : 'user',
+                parts: [{ text: m.content }],
+              }))
+
+        const candidates = params.model
+          ? [params.model]
+          : [FREE_PROVIDER_MODELS.gemini.text, FREE_PROVIDER_MODELS.gemini.textFallback]
+
+        let geminiErr: unknown
+        for (const model of candidates) {
+          if (params.signal?.aborted) return
+          try {
+            const stream = await ai.models.generateContentStream({
+              model,
+              contents,
+              config: {
+                temperature: params.temperature ?? 0.2,
+                ...(systemMsg ? { systemInstruction: systemMsg } : {}),
+                ...(params.signal ? { abortSignal: params.signal } : {}),
+              },
+            })
+            for await (const chunk of stream) {
+              if (params.signal?.aborted) break
+              const text = chunk.text || ''
+              if (text) {
+                emittedAny = true
+                yield { type: 'delta', delta: text, provider, model }
+              }
+            }
+            yield { type: 'done', provider, model, latencyMs: Date.now() - start }
+            return
+          } catch (err) {
+            geminiErr = err
+            if (emittedAny || params.signal?.aborted) throw err
+          }
+        }
+        throw geminiErr instanceof Error ? geminiErr : new Error('Gemini stream failed')
+      }
+
+      const client =
+        provider === 'neon'
+          ? getNeonGatewayClient()
+          : getFreeProviderClient(provider)
+
+      const stream = await client.chat.completions.create(
+        {
+          model: preferredModel,
+          messages: params.messages,
+          temperature: params.temperature ?? 0.2,
+          stream: true,
+        },
+        params.signal ? { signal: params.signal } : undefined
+      )
+
+      for await (const chunk of stream) {
+        if (params.signal?.aborted) break
+        const delta = chunk.choices[0]?.delta?.content || ''
+        if (delta) {
+          emittedAny = true
+          yield { type: 'delta', delta, provider, model: preferredModel }
+        }
+      }
+
+      yield {
+        type: 'done',
+        provider,
+        model: preferredModel,
+        latencyMs: Date.now() - start,
+      }
+      return
+    } catch (err) {
+      if (params.signal?.aborted) return
+      lastError = err
+      if (emittedAny) {
+        throw err
+      }
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('All AI streaming providers failed')
+}
+
 /**
  * Runs a LangChain prompt + output parser chain with free-provider failover.
  */

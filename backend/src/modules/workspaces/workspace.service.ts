@@ -1,7 +1,14 @@
 import { cache } from '../../config/redis.js'
 import { deleteObject, getObjectBuffer } from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
+import {
+  assertWorkspaceAdmin,
+  assertWorkspaceCreator,
+  assertWorkspaceMember,
+  requireUserId,
+} from '../../shared/auth/accessControl.js'
 import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
+import { generateSecureId, sealResourceId } from '../../utils/opaqueId.js'
 import {
   storeEntityImage,
   type EntityImageKind,
@@ -26,18 +33,21 @@ export const WorkspaceService = {
     userId?: string,
     params: PaginationParams = DEFAULT_PAGINATION
   ): Promise<PaginatedResponse<WorkspaceDto>> {
-    const cacheKey = `workspaces:list:${userId || 'all'}:p${params.page}:l${params.limit}:s${params.search || ''}`
+    const uid = requireUserId(userId)
+    const cacheKey = `workspaces:list:${uid}:p${params.page}:l${params.limit}:s${params.search || ''}`
     return cache.getOrSet(cacheKey, 30, async () => {
-      const { items, total } = await WorkspaceModel.findAll(userId, params)
+      const { items, total } = await WorkspaceModel.findAll(uid, params)
       return buildPaginatedResponse(items, total, params.page, params.limit)
     })
   },
 
   async getWorkspaceById(workspaceId: string, userId?: string): Promise<WorkspaceDto> {
-    const cacheKey = `workspaces:detail:${workspaceId}:${userId || 'anon'}`
+    const uid = requireUserId(userId)
+    await assertWorkspaceMember(workspaceId, uid)
+    const cacheKey = `workspaces:detail:${workspaceId}:${uid}`
     return cache.getOrSet(cacheKey, 30, async () => {
-      const ws = await WorkspaceModel.findById(workspaceId, userId)
-      if (!ws) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
+      const ws = await WorkspaceModel.findById(workspaceId, uid)
+      if (!ws) throw new HttpError(404, 'Workspace not found')
       return ws
     })
   },
@@ -46,24 +56,25 @@ export const WorkspaceService = {
     input: CreateWorkspaceInput,
     ownerId: string
   ): Promise<WorkspaceDto> {
-    const ts = Date.now()
-    const id = `ws-${ts}`
+    const uid = requireUserId(ownerId)
+    const id = generateSecureId('ws')
+    const defaultFolderId = generateSecureId('f')
     const slugBase = input.name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
-    const slug = `${slugBase || 'workspace'}-${ts.toString().slice(-5)}`
+    const slug = `${slugBase || 'workspace'}-${id.slice(-5)}`
 
     const created = await WorkspaceModel.create({
       id,
-      ownerId,
+      ownerId: uid,
       name: input.name,
       slug,
       description: input.description || 'Collaborative knowledge workspace',
       plan: input.plan || 'Pro Tenant',
       iconName: input.iconName || 'Layers',
-      colorIndex: ts % 3,
-      defaultFolderId: `f-${ts}`,
+      colorIndex: Math.floor(Math.random() * 3),
+      defaultFolderId,
     })
 
     await cache.delByPrefix('workspaces:')
@@ -76,8 +87,10 @@ export const WorkspaceService = {
     input: UpdateWorkspaceInput,
     userId?: string
   ): Promise<WorkspaceDto> {
-    const updated = await WorkspaceModel.update(workspaceId, input, userId)
-    if (!updated) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
+    const uid = requireUserId(userId)
+    await assertWorkspaceAdmin(workspaceId, uid)
+    const updated = await WorkspaceModel.update(workspaceId, input, uid)
+    if (!updated) throw new HttpError(404, 'Workspace not found')
     await cache.delByPrefix('workspaces:')
     return updated
   },
@@ -86,19 +99,10 @@ export const WorkspaceService = {
     workspaceId: string,
     actingUserId?: string
   ): Promise<{ success: boolean; message: string; id: string }> {
-    const existing = await WorkspaceModel.findById(workspaceId, actingUserId)
-    if (!existing) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
-
-    if (
-      actingUserId &&
-      existing.ownerId !== actingUserId &&
-      existing.currentUserRole !== 'creator'
-    ) {
-      throw new HttpError(
-        403,
-        'Only the workspace creator can delete this workspace.'
-      )
-    }
+    const uid = requireUserId(actingUserId)
+    await assertWorkspaceCreator(workspaceId, uid)
+    const existing = await WorkspaceModel.findById(workspaceId, uid)
+    if (!existing) throw new HttpError(404, 'Workspace not found')
 
     await WorkspaceModel.delete(workspaceId)
     await cache.delByPrefix('workspaces:')
@@ -112,8 +116,11 @@ export const WorkspaceService = {
 
   async listMembers(
     workspaceId: string,
-    params: PaginationParams = DEFAULT_PAGINATION
+    params: PaginationParams = DEFAULT_PAGINATION,
+    actingUserId?: string
   ): Promise<PaginatedResponse<WorkspaceMemberDto>> {
+    const uid = requireUserId(actingUserId)
+    await assertWorkspaceMember(workspaceId, uid)
     const cacheKey = `workspaces:members:${workspaceId}:p${params.page}:l${params.limit}:s${params.search || ''}`
     return cache.getOrSet(cacheKey, 30, async () => {
       const { items, total } = await WorkspaceModel.getMembers(workspaceId, params)
@@ -127,8 +134,10 @@ export const WorkspaceService = {
     actingUserId?: string,
     actingUserName?: string
   ): Promise<PaginatedResponse<WorkspaceMemberDto>> {
-    const ws = await WorkspaceModel.findById(workspaceId)
-    if (!ws) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
+    const uid = requireUserId(actingUserId)
+    await assertWorkspaceAdmin(workspaceId, uid)
+    const ws = await WorkspaceModel.findById(workspaceId, uid)
+    if (!ws) throw new HttpError(404, 'Workspace not found')
 
     let targetUserId = input.userId
     if (!targetUserId && input.email) {
@@ -160,7 +169,7 @@ export const WorkspaceService = {
       metadata: { workspaceRole: assignedRole },
     }).catch(() => {})
 
-    return this.listMembers(workspaceId, DEFAULT_PAGINATION)
+    return this.listMembers(workspaceId, DEFAULT_PAGINATION, uid)
   },
 
   async updateMemberRole(
@@ -170,12 +179,14 @@ export const WorkspaceService = {
     actingUserId?: string,
     actingUserName?: string
   ): Promise<PaginatedResponse<WorkspaceMemberDto>> {
+    const uid = requireUserId(actingUserId)
+    await assertWorkspaceAdmin(workspaceId, uid)
     await WorkspaceModel.upsertMember(workspaceId, userId, workspaceRole)
     await cache.delByPrefix('workspaces:')
 
     await NotificationService.notifyUsers({
       recipientUserIds: [userId],
-      actorUserId: actingUserId || null,
+      actorUserId: uid,
       actorName: actingUserName || 'Workspace Admin',
       workspaceId,
       entityType: 'workspace',
@@ -186,7 +197,7 @@ export const WorkspaceService = {
       metadata: { workspaceRole },
     }).catch(() => {})
 
-    return this.listMembers(workspaceId, DEFAULT_PAGINATION)
+    return this.listMembers(workspaceId, DEFAULT_PAGINATION, uid)
   },
 
   async removeMember(
@@ -195,7 +206,9 @@ export const WorkspaceService = {
     actingUserId?: string,
     actingUserName?: string
   ): Promise<{ success: boolean }> {
-    const ws = await WorkspaceModel.findById(workspaceId)
+    const uid = requireUserId(actingUserId)
+    await assertWorkspaceAdmin(workspaceId, uid)
+    const ws = await WorkspaceModel.findById(workspaceId, uid)
     const removed = await WorkspaceModel.removeMember(workspaceId, userId)
     if (!removed) throw new HttpError(404, 'Workspace member not found')
     await cache.delByPrefix('workspaces:')
@@ -240,39 +253,28 @@ export const WorkspaceService = {
     originBaseUrl: string,
     actingUserId?: string
   ): Promise<WorkspaceDto> {
+    const uid = requireUserId(actingUserId)
+    await assertWorkspaceAdmin(workspaceId, uid)
     const raw = await WorkspaceModel.findRawById(workspaceId)
-    if (!raw) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
-
-    const ws = await WorkspaceModel.findById(workspaceId, actingUserId)
-    if (
-      actingUserId &&
-      ws &&
-      ws.ownerId !== actingUserId &&
-      ws.currentUserRole !== 'creator' &&
-      ws.currentUserRole !== 'admin'
-    ) {
-      throw new HttpError(
-        403,
-        'Only workspace creators or admins can update workspace images.'
-      )
-    }
+    if (!raw) throw new HttpError(404, 'Workspace not found')
 
     const previousKey =
       kind === 'avatar' ? raw.avatar_storage_key : raw.cover_storage_key
+    const sealedWsId = sealResourceId('ws', workspaceId)
     const { publicUrl, storageKey } = await storeEntityImage({
       prefix: 'workspaces',
       entityId: workspaceId,
       kind,
       file,
       originBaseUrl,
-      apiPath: `/api/workspaces/${workspaceId}/${kind}`,
+      apiPath: `/api/workspaces/${sealedWsId}/${kind}`,
       previousStorageKey: previousKey,
     })
 
     await WorkspaceModel.updateImage(workspaceId, kind, publicUrl, storageKey)
     await cache.delByPrefix('workspaces:')
     await cache.delByPrefix('folders:')
-    return (await WorkspaceModel.findById(workspaceId, actingUserId))!
+    return (await WorkspaceModel.findById(workspaceId, uid))!
   },
 
   async removeWorkspaceImage(
@@ -280,22 +282,10 @@ export const WorkspaceService = {
     kind: EntityImageKind,
     actingUserId?: string
   ): Promise<WorkspaceDto> {
+    const uid = requireUserId(actingUserId)
+    await assertWorkspaceAdmin(workspaceId, uid)
     const raw = await WorkspaceModel.findRawById(workspaceId)
-    if (!raw) throw new HttpError(404, `Workspace not found: ${workspaceId}`)
-
-    const ws = await WorkspaceModel.findById(workspaceId, actingUserId)
-    if (
-      actingUserId &&
-      ws &&
-      ws.ownerId !== actingUserId &&
-      ws.currentUserRole !== 'creator' &&
-      ws.currentUserRole !== 'admin'
-    ) {
-      throw new HttpError(
-        403,
-        'Only workspace creators or admins can remove workspace images.'
-      )
-    }
+    if (!raw) throw new HttpError(404, 'Workspace not found')
 
     const previousKey =
       kind === 'avatar' ? raw.avatar_storage_key : raw.cover_storage_key

@@ -87,9 +87,12 @@ export interface DocumentAiAnalysis {
 export interface RagCitation {
   chunkId: string
   documentId: string
+  documentRef?: string
   documentName: string
   folderId: string
+  folderRef?: string
   workspaceId: string
+  workspaceRef?: string
   chunkIndex: number
   excerpt: string
   score: number

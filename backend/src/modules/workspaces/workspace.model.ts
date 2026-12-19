@@ -3,6 +3,7 @@ import {
   DEFAULT_WORKSPACE_COLORS,
   type PaginationParams,
 } from '../../shared/types/common.types.js'
+import { sealResourceId } from '../../utils/opaqueId.js'
 import type {
   UpdateWorkspaceInput,
   WorkspaceDto,
@@ -106,7 +107,8 @@ async function hydrateWorkspacesBatch(
 
     return {
       id: ws.id,
-      ownerId: ws.owner_id || 'usr-1',
+      ref: sealResourceId('ws', ws.id),
+      ownerId: ws.owner_id || '',
       name: ws.name,
       slug: ws.slug,
       description: ws.description || '',
@@ -124,6 +126,9 @@ async function hydrateWorkspacesBatch(
       updatedAt: ws.updated_at,
       currentUserRole,
       defaultFolderId: fStats?.default_folder_id || null,
+      defaultFolderRef: fStats?.default_folder_id
+        ? sealResourceId('fld', fStats.default_folder_id)
+        : null,
       foldersCount: Number(fStats?.folders_count || 0),
       membersCount: Number(mStats?.members_count || 0),
       filesCount: fileStatsByWs.get(ws.id) || 0,
@@ -349,6 +354,7 @@ export const WorkspaceModel = {
 
     const items = res.rows.map((r) => ({
       userId: r.userId,
+      userRef: sealResourceId('usr', r.userId),
       name: r.name || r.userId,
       email: r.email || '',
       avatar: r.avatar || '',

@@ -1,14 +1,21 @@
 import { query } from '../../config/database.js'
 
 export const StorageModel = {
-  async getUsageStats(workspaceId?: string) {
+  async getUsageStats(workspaceId?: string, userId?: string) {
     const wsRes = workspaceId
       ? await query<{ storage_quota_bytes: string }>(
           `SELECT storage_quota_bytes FROM workspaces WHERE id = $1 LIMIT 1`,
           [workspaceId]
         )
       : await query<{ storage_quota_bytes: string }>(
-          `SELECT COALESCE(SUM(storage_quota_bytes), 53687091200)::text AS storage_quota_bytes FROM workspaces`
+          `SELECT COALESCE(SUM(w.storage_quota_bytes), 53687091200)::text AS storage_quota_bytes
+           FROM workspaces w
+           WHERE w.owner_id = $1
+              OR EXISTS (
+                SELECT 1 FROM workspace_members wm
+                WHERE wm.workspace_id = w.id AND wm.user_id = $1
+              )`,
+          [userId || '']
         )
 
     const docsRes = workspaceId
@@ -39,13 +46,25 @@ export const StorageModel = {
           other_bytes: string
         }>(
           `SELECT
-             COALESCE(SUM(size_bytes) FILTER (WHERE deleted_at IS NULL), 0)::text AS total_bytes,
-             COUNT(*) FILTER (WHERE deleted_at IS NULL)::text AS docs_count,
-             COALESCE(SUM(size_bytes) FILTER (WHERE deleted_at IS NOT NULL), 0)::text AS trash_bytes,
-             COALESCE(SUM(size_bytes) FILTER (WHERE deleted_at IS NULL AND file_category IN ('document', 'spreadsheet', 'presentation', 'ebook')), 0)::text AS doc_bytes,
-             COALESCE(SUM(size_bytes) FILTER (WHERE deleted_at IS NULL AND file_category IN ('image', 'video', 'audio')), 0)::text AS media_bytes,
-             COALESCE(SUM(size_bytes) FILTER (WHERE deleted_at IS NULL AND file_category IN ('archive', 'code', 'other')), 0)::text AS other_bytes
-           FROM documents`
+             COALESCE(SUM(d.size_bytes) FILTER (WHERE d.deleted_at IS NULL), 0)::text AS total_bytes,
+             COUNT(*) FILTER (WHERE d.deleted_at IS NULL)::text AS docs_count,
+             COALESCE(SUM(d.size_bytes) FILTER (WHERE d.deleted_at IS NOT NULL), 0)::text AS trash_bytes,
+             COALESCE(SUM(d.size_bytes) FILTER (WHERE d.deleted_at IS NULL AND d.file_category IN ('document', 'spreadsheet', 'presentation', 'ebook')), 0)::text AS doc_bytes,
+             COALESCE(SUM(d.size_bytes) FILTER (WHERE d.deleted_at IS NULL AND d.file_category IN ('image', 'video', 'audio')), 0)::text AS media_bytes,
+             COALESCE(SUM(d.size_bytes) FILTER (WHERE d.deleted_at IS NULL AND d.file_category IN ('archive', 'code', 'other')), 0)::text AS other_bytes
+           FROM documents d
+           WHERE EXISTS (
+             SELECT 1 FROM workspaces w
+             WHERE w.id = d.workspace_id
+               AND (
+                 w.owner_id = $1
+                 OR EXISTS (
+                   SELECT 1 FROM workspace_members wm
+                   WHERE wm.workspace_id = w.id AND wm.user_id = $1
+                 )
+               )
+           )`,
+          [userId || '']
         )
 
     return {

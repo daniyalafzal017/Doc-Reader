@@ -27,6 +27,7 @@ import {
 } from '@packages/library'
 import { useAuthStore } from '../../../store/useAuthStore'
 import { formatBytes } from '../../../types/models'
+import { appRoutes } from '../../../utils/routes'
 import { useUserDetail } from '../hooks/useUsersFeature'
 
 export const UserDetailPage: FC = () => {
@@ -267,7 +268,7 @@ export const UserDetailPage: FC = () => {
             {sharedWorkspaces.map((ws) => (
               <div
                 key={ws.id}
-                onClick={() => navigate(`/workspaces/${ws.id}/overview`)}
+                onClick={() => navigate(appRoutes.workspaceOverview(ws))}
                 className="group p-4 rounded-xl border border-border bg-card hover:border-primary/50 hover:bg-muted/30 transition-all cursor-pointer space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -322,7 +323,7 @@ export const UserDetailPage: FC = () => {
               <div
                 key={folder.id}
                 onClick={() =>
-                  navigate(`/workspaces/${folder.workspaceId}/folders/${folder.id}`)
+                  navigate(appRoutes.folder(folder.workspaceRef || folder.workspaceId, folder))
                 }
                 className="group p-4 rounded-xl border border-border bg-card hover:border-primary/50 hover:bg-muted/30 transition-all cursor-pointer flex flex-col justify-between space-y-3"
               >

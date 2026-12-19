@@ -21,6 +21,7 @@ import {
 } from '@packages/library'
 import { useWorkspace } from '../../workspace/hooks/useWorkspace'
 import { useMeetingDetail } from '../hooks/useMeetings'
+import { appRoutes } from '../../../utils/routes'
 
 export const MeetingDetailPage: FC = () => {
   const { meetingId } = useParams<{ meetingId: string }>()
@@ -208,7 +209,7 @@ export const MeetingDetailPage: FC = () => {
 
         <div className="lg:col-span-4 space-y-4">
           <div
-            onClick={() => navigate(`/users/${meeting.host.id}`)}
+            onClick={() => navigate(appRoutes.user(meeting.host.ref || meeting.host.id))}
             className="p-5 rounded-2xl border border-border bg-card space-y-3 cursor-pointer hover:border-primary/40 transition-colors"
           >
             <h3 className="text-xs sm:text-sm font-bold text-foreground">Host</h3>
@@ -240,7 +241,7 @@ export const MeetingDetailPage: FC = () => {
                 <button
                   type="button"
                   onClick={() =>
-                    navigate(`/workspaces/${meeting.workspaceId}/overview`)
+                    navigate(appRoutes.workspaceOverview(meeting.workspaceRef || meeting.workspaceId))
                   }
                   className="font-semibold text-primary hover:underline truncate max-w-[180px]"
                 >

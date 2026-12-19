@@ -1,13 +1,17 @@
 import { query } from '../../config/database.js'
 import { formatBytes } from '../../utils/formatBytes.js'
+import { sealResourceId } from '../../utils/opaqueId.js'
 import type { FileDto, FileRow, SearchFilesInput, UpdateFileInput } from './file.types.js'
 
 export function toFileDto(row: FileRow, downloadUrl?: string): FileDto {
   const sizeBytes = Number(row.size_bytes || 0)
   return {
     id: row.id,
+    ref: sealResourceId('doc', row.id),
     folderId: row.folder_id,
+    folderRef: sealResourceId('fld', row.folder_id),
     workspaceId: row.workspace_id,
+    workspaceRef: sealResourceId('ws', row.workspace_id),
     name: row.name,
     extension: row.extension,
     fileCategory: row.file_category || 'other',
@@ -23,8 +27,8 @@ export function toFileDto(row: FileRow, downloadUrl?: string): FileDto {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     author: {
-      id: row.author_id || 'usr-1',
-      name: row.author_name || 'Alex River',
+      id: row.author_id || '',
+      name: row.author_name || 'Member',
       email: row.author_email || '',
       avatar: row.author_avatar || '',
     },
@@ -95,6 +99,26 @@ export const FileModel = {
   async search(params: SearchFilesInput): Promise<{ items: FileRow[]; total: number }> {
     const conditions: string[] = ['d.deleted_at IS NULL']
     const values: unknown[] = []
+
+    if (params.actingUserId) {
+      values.push(params.actingUserId)
+      const u = `$${values.length}`
+      conditions.push(
+        `EXISTS (
+           SELECT 1 FROM folders f
+           WHERE f.id = d.folder_id
+             AND (
+               f.creator_id = ${u}
+               OR EXISTS (
+                 SELECT 1 FROM folder_members fm
+                 WHERE fm.folder_id = f.id AND fm.user_id = ${u}
+               )
+             )
+         )`
+      )
+    } else {
+      return { items: [], total: 0 }
+    }
 
     if (params.workspaceId) {
       values.push(params.workspaceId)

@@ -15,6 +15,7 @@ import {
   ThemeAvatar,
 } from '@packages/library'
 import { useInfiniteUsersDirectory } from '../hooks/useUsersFeature'
+import { appRoutes } from '../../../utils/routes'
 
 export const UsersDirectoryPage: FC = () => {
   const navigate = useNavigate()
@@ -78,7 +79,7 @@ export const UsersDirectoryPage: FC = () => {
             {users.map((person) => (
               <div
                 key={person.id}
-                onClick={() => navigate(`/users/${person.id}`)}
+                onClick={() => navigate(appRoutes.user(person.ref || person.id))}
                 className="group p-5 rounded-2xl border border-border bg-card hover:border-primary/50 hover:bg-muted/30 transition-all cursor-pointer flex flex-col justify-between space-y-4 shadow-xs"
               >
                 <div className="space-y-3">

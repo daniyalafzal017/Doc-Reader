@@ -15,9 +15,14 @@ import {
 export const foldersRouter = Router()
 
 // Workspace-scoped folder routes
-foldersRouter.get('/workspaces/:workspaceId/folders', FolderController.listByWorkspace)
+foldersRouter.get(
+  '/workspaces/:workspaceId/folders',
+  requireAuth,
+  FolderController.listByWorkspace
+)
 foldersRouter.post(
   '/workspaces/:workspaceId/folders',
+  requireAuth,
   validate({ body: createFolderBodySchema }),
   FolderController.create
 )
@@ -25,51 +30,62 @@ foldersRouter.post(
 // Bulk folder routes (must precede /folders/:folderId)
 foldersRouter.post(
   '/folders/bulk-move',
+  requireAuth,
   validate({ body: bulkMoveFoldersBodySchema }),
   FolderController.bulkMove
 )
 foldersRouter.post(
   '/folders/bulk-delete',
+  requireAuth,
   validate({ body: bulkDeleteFoldersBodySchema }),
   FolderController.bulkDelete
 )
 
 // Folder resource routes
-foldersRouter.get('/folders/:folderId', FolderController.getById)
+foldersRouter.get('/folders/:folderId', requireAuth, FolderController.getById)
 foldersRouter.put(
   '/folders/:folderId',
+  requireAuth,
   validate({ body: updateFolderBodySchema }),
   FolderController.update
 )
 foldersRouter.patch(
   '/folders/:folderId',
+  requireAuth,
   validate({ body: updateFolderBodySchema }),
   FolderController.update
 )
-foldersRouter.delete('/folders/:folderId', FolderController.remove)
+foldersRouter.delete('/folders/:folderId', requireAuth, FolderController.remove)
 
 // Files & documents inside folder
-foldersRouter.get('/folders/:folderId/documents', FolderController.listDocuments)
-foldersRouter.get('/folders/:folderId/files', FolderController.listDocuments)
+foldersRouter.get('/folders/:folderId/documents', requireAuth, FolderController.listDocuments)
+foldersRouter.get('/folders/:folderId/files', requireAuth, FolderController.listDocuments)
 
 // Folder users & role assignments (creator | contributor | editor | viewer)
-foldersRouter.get('/folders/:folderId/members', FolderController.listMembers)
+foldersRouter.get('/folders/:folderId/members', requireAuth, FolderController.listMembers)
 foldersRouter.post(
   '/folders/:folderId/members',
+  requireAuth,
   validate({ body: addFolderMemberBodySchema }),
   FolderController.addMember
 )
 foldersRouter.put(
   '/folders/:folderId/members/:userId',
+  requireAuth,
   validate({ body: updateFolderMemberRoleBodySchema }),
   FolderController.updateMemberRole
 )
 foldersRouter.patch(
   '/folders/:folderId/members/:userId',
+  requireAuth,
   validate({ body: updateFolderMemberRoleBodySchema }),
   FolderController.updateMemberRole
 )
-foldersRouter.delete('/folders/:folderId/members/:userId', FolderController.removeMember)
+foldersRouter.delete(
+  '/folders/:folderId/members/:userId',
+  requireAuth,
+  FolderController.removeMember
+)
 
 // Folder avatar & cover image routes (Neon Object Storage)
 foldersRouter.post(

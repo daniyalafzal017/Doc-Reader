@@ -38,9 +38,12 @@ export interface NotificationDto {
   actorUserId: string | null
   actorName: string | null
   workspaceId: string | null
+  workspaceRef?: string | null
   folderId: string | null
+  folderRef?: string | null
   entityType: string
   entityId: string | null
+  entityRef?: string | null
   eventType: NotificationEventType | string
   title: string
   message: string

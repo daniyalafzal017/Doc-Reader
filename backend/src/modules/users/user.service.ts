@@ -7,6 +7,7 @@ import {
 import { HttpError } from '../../middlewares/error.middleware.js'
 import type { PaginatedResponse, PaginationParams } from '../../shared/types/common.types.js'
 import { extractExtension } from '../../utils/fileTypes.js'
+import { sealResourceId } from '../../utils/opaqueId.js'
 import { buildPaginatedResponse } from '../../utils/pagination.js'
 import { UserModel, toUserDto } from './user.model.js'
 import type { UpdateUserProfileInput, UserDto } from './user.types.js'
@@ -106,7 +107,8 @@ export const UserService = {
     }
 
     const cleanOrigin = originBaseUrl.replace(/\/+$/, '')
-    const publicUrl = `${cleanOrigin}/api/users/${userId}/${kind}?v=${ts}`
+    const sealedUserId = sealResourceId('usr', userId)
+    const publicUrl = `${cleanOrigin}/api/users/${sealedUserId}/${kind}?v=${ts}`
 
     await UserModel.updateImage(userId, kind, publicUrl, storageKey)
     await cache.delByPrefix('users:')

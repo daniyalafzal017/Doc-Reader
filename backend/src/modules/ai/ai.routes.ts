@@ -12,6 +12,7 @@ import {
 
 export const aiRouter = Router()
 
+aiRouter.use(requireAuth)
 aiRouter.get('/models', AiController.models)
 aiRouter.post('/chat', validate({ body: chatBodySchema }), AiController.chat)
 
@@ -32,6 +33,7 @@ aiRouter.post(
   validate({ body: ragQueryBodySchema }),
   AiController.ragQuery
 )
+aiRouter.post('/rag/stream', requireAuth, AiController.ragQueryStream)
 
 aiRouter.get(
   '/chats',

@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { requireAuth } from '../../middlewares/auth.middleware.js'
 import { FileController } from './file.controller.js'
 import { uploadSingleFile } from '../../middlewares/upload.middleware.js'
 import { validate } from '../../middlewares/validate.middleware.js'
@@ -11,6 +12,7 @@ import {
 
 export const filesRouter = Router()
 
+filesRouter.use(requireAuth)
 filesRouter.post('/upload', uploadSingleFile, FileController.upload)
 filesRouter.get('/search', validate({ query: searchFilesQuerySchema }), FileController.search)
 filesRouter.post(

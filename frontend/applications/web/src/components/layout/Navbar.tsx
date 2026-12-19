@@ -35,6 +35,7 @@ import { contentService } from '../../features/content/services/contentService'
 import { NotificationBell } from '../../features/notifications/components/NotificationBell'
 import { WorkspaceEmblem } from '../../features/workspace/components/WorkspaceEmblem'
 import { queryKeys } from '../../config/queryKeys'
+import { appRoutes, matchesRef } from '../../utils/routes'
 import {
   Search,
   Plus,
@@ -112,12 +113,16 @@ export const Navbar: FC<NavbarProps> = ({
   const [isCreatingFolder, setIsCreatingFolder] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
 
-  const wsMatch = location.pathname.match(
+  const opaqueMatch = location.pathname.match(
+    /^\/s\/([^/]+)(?:\/f\/([^/]+))?(?:\/c\/([^/]+))?/
+  )
+  const legacyMatch = location.pathname.match(
     /^\/workspaces\/([^/]+)(?:\/folders\/([^/]+))?(?:\/files\/([^/]+))?/
   )
-  const routeWorkspaceId = wsMatch ? wsMatch[1] : null
-  const routeFolderId = wsMatch ? wsMatch[2] : null
-  const routeFileId = wsMatch ? wsMatch[3] : null
+  const wsMatch = opaqueMatch || legacyMatch
+  const routeWorkspaceId = wsMatch ? decodeURIComponent(wsMatch[1]) : null
+  const routeFolderId = wsMatch && wsMatch[2] ? decodeURIComponent(wsMatch[2]) : null
+  const routeFileId = wsMatch && wsMatch[3] ? decodeURIComponent(wsMatch[3]) : null
 
   const { data: currentContentFile } = useQuery({
     queryKey: queryKeys.documents.detail(routeFileId || undefined),
@@ -126,7 +131,7 @@ export const Navbar: FC<NavbarProps> = ({
   })
 
   const currentWorkspace =
-    workspaces.find((ws) => ws.id === routeWorkspaceId) || workspaces[0]
+    workspaces.find((ws) => matchesRef(ws, routeWorkspaceId)) || workspaces[0]
 
   const { folders: currentWorkspaceFolders } = useWorkspaceFolders(
     currentWorkspace?.id,
@@ -136,7 +141,7 @@ export const Navbar: FC<NavbarProps> = ({
 
   const currentFolder =
     currentWorkspace && routeFolderId
-      ? currentWorkspaceFolders.find((f) => f.id === routeFolderId)
+      ? currentWorkspaceFolders.find((f) => matchesRef(f, routeFolderId))
       : currentWorkspace
         ? currentWorkspaceFolders.find((f) => f.id === currentWorkspace.defaultFolderId) ||
           currentWorkspaceFolders[0]
@@ -197,7 +202,7 @@ export const Navbar: FC<NavbarProps> = ({
       setFolderName('')
       setFolderDescription('')
       setFolderPrivate(false)
-      navigate(`/workspaces/${currentWorkspace.id}/folders/${created.id}`)
+      navigate(appRoutes.folder(currentWorkspace, created))
     } finally {
       setIsCreatingFolder(false)
     }
@@ -221,7 +226,7 @@ export const Navbar: FC<NavbarProps> = ({
       })
       await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
       await queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
-      navigate(`/workspaces/${currentWorkspace.id}/folders/${currentFolder.id}`)
+      navigate(appRoutes.folder(currentWorkspace, currentFolder))
     } finally {
       setIsUploading(false)
     }
@@ -286,14 +291,16 @@ export const Navbar: FC<NavbarProps> = ({
                     const ws =
                       workspaces.find((w) => w.id === opt.value) ||
                       currentWorkspace
-                    if (ws.defaultFolderId) {
-                      navigate(`/workspaces/${ws.id}/folders/${ws.defaultFolderId}`)
+                    if (ws.defaultFolderRef || ws.defaultFolderId) {
+                      navigate(
+                        appRoutes.folder(ws, ws.defaultFolderRef || ws.defaultFolderId || '')
+                      )
                     } else {
-                      navigate(`/workspaces/${ws.id}/overview`)
+                      navigate(appRoutes.workspaceOverview(ws))
                     }
                   }}
                   onClickLabel={() =>
-                    navigate(`/workspaces/${currentWorkspace.id}/overview`)
+                    navigate(appRoutes.workspaceOverview(currentWorkspace))
                   }
                 />
               </BreadcrumbItem>
@@ -319,15 +326,14 @@ export const Navbar: FC<NavbarProps> = ({
                       }
                       options={folderOptions}
                       activeValue={currentFolder.id}
-                      onSelect={(opt) =>
-                        navigate(
-                          `/workspaces/${currentWorkspace.id}/folders/${opt.value}`
-                        )
-                      }
+                      onSelect={(opt) => {
+                        const targetFld =
+                          currentWorkspaceFolders.find((f) => f.id === opt.value) ||
+                          opt.value
+                        navigate(appRoutes.folder(currentWorkspace, targetFld))
+                      }}
                       onClickLabel={() =>
-                        navigate(
-                          `/workspaces/${currentWorkspace.id}/folders/${currentFolder.id}`
-                        )
+                        navigate(appRoutes.folder(currentWorkspace, currentFolder))
                       }
                     />
                   </BreadcrumbItem>

@@ -12,6 +12,10 @@ import { Spinner } from '@packages/library'
 import { queryClient } from './config/queryClient'
 import { useUIStore } from './store/useUIStore'
 import { useAuthStore } from './store/useAuthStore'
+import { apiClient } from './api/apiClient'
+import { API_ENDPOINTS } from './api/endpoints'
+import { appRoutes } from './utils/routes'
+import type { UserAccount } from './types/models'
 import { AppLayout } from './components/layout/AppLayout'
 import { LoginPage } from './features/login/pages/LoginPage'
 import { AdminDashboardPage } from './features/admin/pages/AdminDashboardPage'
@@ -50,7 +54,7 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 }
 
 function AdminProtectedRoute({ children }: { children: ReactNode }) {
-  const { isAuthenticated, user, activePortal } = useAuthStore()
+  const { isAuthenticated, user } = useAuthStore()
   const location = useLocation()
 
   if (!isAuthenticated) {
@@ -63,8 +67,7 @@ function AdminProtectedRoute({ children }: { children: ReactNode }) {
     )
   }
 
-  const isAdminUser =
-    activePortal === 'admin' || user?.role === 'admin' || user?.role === 'superadmin'
+  const isAdminUser = user?.role === 'admin' || user?.role === 'superadmin'
 
   if (!isAdminUser) {
     return <Navigate to="/" replace />
@@ -74,10 +77,11 @@ function AdminProtectedRoute({ children }: { children: ReactNode }) {
 }
 
 function HomeIndexRedirect() {
-  const { activePortal } = useAuthStore()
+  const { activePortal, user } = useAuthStore()
   const { workspaces, isLoading } = useWorkspaces()
 
-  if (activePortal === 'admin') {
+  const isAdminRole = user?.role === 'admin' || user?.role === 'superadmin'
+  if (activePortal === 'admin' && isAdminRole) {
     return <Navigate to="/admin" replace />
   }
 
@@ -90,16 +94,16 @@ function HomeIndexRedirect() {
     return <Navigate to="/manage-workspaces" replace />
   }
 
-  if (targetWs.defaultFolderId) {
+  if (targetWs.defaultFolderRef || targetWs.defaultFolderId) {
     return (
       <Navigate
-        to={`/workspaces/${targetWs.id}/folders/${targetWs.defaultFolderId}`}
+        to={appRoutes.folder(targetWs, targetWs.defaultFolderRef || targetWs.defaultFolderId || '')}
         replace
       />
     )
   }
 
-  return <Navigate to={`/workspaces/${targetWs.id}/overview`} replace />
+  return <Navigate to={appRoutes.workspaceOverview(targetWs)} replace />
 }
 
 function PublicRoute({ children }: { children: ReactNode }) {
@@ -124,20 +128,26 @@ function WorkspaceDefaultRedirect() {
     return <Navigate to="/manage-workspaces" replace />
   }
 
-  if (workspace.defaultFolderId) {
+  if (workspace.defaultFolderRef || workspace.defaultFolderId) {
     return (
       <Navigate
-        to={`/workspaces/${workspace.id}/folders/${workspace.defaultFolderId}`}
+        to={appRoutes.folder(
+          workspace,
+          workspace.defaultFolderRef || workspace.defaultFolderId || ''
+        )}
         replace
       />
     )
   }
 
-  return <Navigate to={`/workspaces/${workspace.id}/overview`} replace />
+  return <Navigate to={appRoutes.workspaceOverview(workspace)} replace />
 }
 
 export function App() {
   const { theme } = useUIStore()
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const logout = useAuthStore((s) => s.logout)
+  const updateUser = useAuthStore((s) => s.updateUser)
 
   useEffect(() => {
     if (theme === 'dark') {
@@ -146,6 +156,26 @@ export function App() {
       document.documentElement.classList.remove('dark')
     }
   }, [theme])
+
+  useEffect(() => {
+    if (!isAuthenticated) return
+    let cancelled = false
+    apiClient
+      .get<{ user?: UserAccount }>(API_ENDPOINTS.AUTH.ME)
+      .then((res) => {
+        if (!cancelled && res?.user) {
+          updateUser(res.user)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          logout()
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isAuthenticated, logout, updateUser])
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -179,6 +209,15 @@ export function App() {
               }
             >
               <Route index element={<HomeIndexRedirect />} />
+              {/* Opaque clean URL routes */}
+              <Route path="s/:workspaceId" element={<WorkspaceDefaultRedirect />} />
+              <Route path="s/:workspaceId/overview" element={<WorkspacePage />} />
+              <Route path="s/:workspaceId/f/:folderId" element={<FolderDetailPage />} />
+              <Route
+                path="s/:workspaceId/f/:folderId/c/:fileId"
+                element={<ContentDetailPage />}
+              />
+              {/* Legacy routes kept for backwards compatibility */}
               <Route
                 path="workspaces/:workspaceId"
                 element={<WorkspaceDefaultRedirect />}

@@ -23,6 +23,7 @@ export interface FolderRow {
 
 export interface FolderMemberDto {
   userId: string
+  userRef?: string
   name: string
   email: string
   avatar: string
@@ -32,8 +33,11 @@ export interface FolderMemberDto {
 
 export interface FolderDocumentSummaryDto {
   id: string
+  ref: string
   folderId: string
+  folderRef: string
   workspaceId: string
+  workspaceRef: string
   name: string
   extension: string
   fileCategory: string
@@ -58,7 +62,9 @@ export interface FolderDocumentSummaryDto {
 
 export interface FolderDto {
   id: string
+  ref: string
   workspaceId: string
+  workspaceRef: string
   name: string
   avatar: string
   coverImage: string
@@ -70,6 +76,7 @@ export interface FolderDto {
   membersCount: number
   creator: {
     id: string
+    ref?: string
     name: string
     email: string
     avatar: string

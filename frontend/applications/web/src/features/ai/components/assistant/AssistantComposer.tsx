@@ -5,9 +5,10 @@ import {
   Plus,
   SlidersHorizontal,
   Sparkles,
+  Square,
   X,
 } from 'lucide-react'
-import { Spinner, ThemeAvatar, ThemeButton } from '@packages/library'
+import { ThemeAvatar, ThemeButton } from '@packages/library'
 import { AssistantFileIcon } from './AssistantFileIcon'
 import {
   TOOL_PROMPTS,
@@ -24,6 +25,7 @@ interface AssistantComposerProps {
   onChangeQuestion: (e: ChangeEvent<HTMLTextAreaElement>) => void
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void
   onSubmit: (e: FormEvent) => void
+  onStop?: () => void
   isPending: boolean
   hasConversation: boolean
   errorMsg: string | null
@@ -51,6 +53,7 @@ export const AssistantComposer: FC<AssistantComposerProps> = ({
   onChangeQuestion,
   onKeyDown,
   onSubmit,
+  onStop,
   isPending,
   hasConversation,
   errorMsg,
@@ -260,20 +263,30 @@ export const AssistantComposer: FC<AssistantComposerProps> = ({
               disabled={isPending}
               className="flex-1 min-h-[38px] max-h-32 py-1.5 bg-transparent border-0 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none resize-none"
             />
-            <ThemeButton
-              type="submit"
-              variant="primary"
-              size="icon"
-              disabled={!question.trim() || isPending}
-              aria-label="Send message"
-              className="h-9 w-9 rounded-full shrink-0"
-            >
-              {isPending ? (
-                <Spinner size="sm" />
-              ) : (
+            {isPending && onStop ? (
+              <ThemeButton
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={onStop}
+                aria-label="Stop streaming"
+                title="Stop generating"
+                className="h-9 w-9 rounded-full shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+              </ThemeButton>
+            ) : (
+              <ThemeButton
+                type="submit"
+                variant="primary"
+                size="icon"
+                disabled={!question.trim() || isPending}
+                aria-label="Send message"
+                className="h-9 w-9 rounded-full shrink-0"
+              >
                 <ArrowUp className="h-4 w-4" />
-              )}
-            </ThemeButton>
+              </ThemeButton>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">

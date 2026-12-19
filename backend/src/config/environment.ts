@@ -97,6 +97,9 @@ export const env = {
   redisUrl: process.env.REDIS_URL || '',
   cacheTtlSeconds: Number(process.env.CACHE_TTL_SECONDS || 30),
 
+  // URL / Resource ID Encryption (AES-256-GCM)
+  urlEncryptionSecret: process.env.URL_ENCRYPTION_SECRET || '',
+
   // Neon Managed Auth
   neonAuthBaseUrl: (process.env.NEON_AUTH_BASE_URL || '').replace(/\/+$/, ''),
   neonAuthJwksUrl: process.env.NEON_AUTH_JWKS_URL || '',

@@ -1,5 +1,6 @@
 import { query } from '../../config/database.js'
 import type { PaginationParams } from '../../shared/types/common.types.js'
+import { sealResourceId } from '../../utils/opaqueId.js'
 import type {
   UpdateUserProfileInput,
   UserDto,
@@ -10,6 +11,7 @@ import type {
 export function toUserDto(row: UserProfileRecord): UserDto {
   return {
     id: row.id,
+    ref: sealResourceId('usr', row.id),
     name: row.name,
     email: row.email,
     role: row.role,
@@ -208,6 +210,7 @@ export const UserModel = {
   ): Promise<{
     workspaces: Array<{
       id: string
+      ref: string
       name: string
       slug: string
       plan: string
@@ -216,7 +219,9 @@ export const UserModel = {
     }>
     folders: Array<{
       id: string
+      ref: string
       workspaceId: string
+      workspaceRef: string
       workspaceName: string
       name: string
       isPrivate: boolean
@@ -287,10 +292,13 @@ export const UserModel = {
     return {
       workspaces: wsRes.rows.map((w) => ({
         ...w,
+        ref: sealResourceId('ws', w.id),
         foldersCount: Number(w.foldersCount || 0),
       })),
       folders: foldersRes.rows.map((f) => ({
         ...f,
+        ref: sealResourceId('fld', f.id),
+        workspaceRef: sealResourceId('ws', f.workspaceId),
         filesCount: Number(f.filesCount || 0),
       })),
     }

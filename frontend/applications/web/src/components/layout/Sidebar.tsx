@@ -34,6 +34,7 @@ import { useTrash } from '../../features/trash/hooks/useTrash'
 import { queryKeys } from '../../config/queryKeys'
 import { WorkspaceEmblem } from '../../features/workspace/components/WorkspaceEmblem'
 import { EntityMediaPicker } from '../../features/workspace/components/WorkspaceMediaPickerFields'
+import { appRoutes, matchesRef } from '../../utils/routes'
 import type { WorkspaceFolder } from '../../types/models'
 import {
   Layers,
@@ -58,22 +59,23 @@ interface SidebarProps {
 }
 
 interface SidebarWorkspaceFoldersProps {
-  workspaceId: string
+  workspace: { id: string; ref?: string }
   isOpen: boolean
-  currentWorkspaceId: string | null
-  currentFolderId: string | null
-  onSelectFolder: (workspaceId: string, folder: WorkspaceFolder) => void
+  routeWorkspaceParam: string | null
+  routeFolderParam: string | null
+  onSelectFolder: (workspace: { id: string; ref?: string }, folder: WorkspaceFolder) => void
   onAddFolder: (workspaceId: string) => void
 }
 
 const SidebarWorkspaceFolders: FC<SidebarWorkspaceFoldersProps> = ({
-  workspaceId,
+  workspace,
   isOpen,
-  currentWorkspaceId,
-  currentFolderId,
+  routeWorkspaceParam,
+  routeFolderParam,
   onSelectFolder,
   onAddFolder,
 }) => {
+  const workspaceId = workspace.id
   const [folderPage, setFolderPage] = useState(1)
   const { folders, pagination, isLoading } = useWorkspaceFolders(
     workspaceId,
@@ -91,12 +93,13 @@ const SidebarWorkspaceFolders: FC<SidebarWorkspaceFoldersProps> = ({
       ) : (
         folders.map((folder) => {
           const isFolderActive =
-            currentWorkspaceId === workspaceId && currentFolderId === folder.id
+            matchesRef(workspace, routeWorkspaceParam) &&
+            matchesRef(folder, routeFolderParam)
 
           return (
             <button
               key={folder.id}
-              onClick={() => onSelectFolder(workspaceId, folder)}
+              onClick={() => onSelectFolder(workspace, folder)}
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group ${
                 isFolderActive
                   ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
@@ -191,14 +194,19 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
   const location = useLocation()
   const navigate = useNavigate()
 
-  const wsMatch = location.pathname.match(
+  const opaqueMatch = location.pathname.match(
+    /^\/s\/([^/]+)(?:\/f\/([^/]+))?/
+  )
+  const legacyMatch = location.pathname.match(
     /^\/workspaces\/([^/]+)(?:\/folders\/([^/]+))?/
   )
-  const currentWorkspaceId = wsMatch ? wsMatch[1] : null
-  const currentFolderId = wsMatch ? wsMatch[2] : null
+  const wsMatch = opaqueMatch || legacyMatch
+  const routeWorkspaceParam = wsMatch ? decodeURIComponent(wsMatch[1]) : null
+  const routeFolderParam = wsMatch && wsMatch[2] ? decodeURIComponent(wsMatch[2]) : null
 
   const activeWorkspace =
-    workspaces.find((w) => w.id === currentWorkspaceId) || workspaces[0]
+    workspaces.find((w) => matchesRef(w, routeWorkspaceParam)) || workspaces[0]
+  const currentWorkspaceId = activeWorkspace?.id || null
   const { metrics } = useStorage(activeWorkspace?.id)
   const { items: trashItems, pagination: trashPagination } = useTrash(
     activeWorkspace?.id,
@@ -247,17 +255,23 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
   }, [currentWorkspaceId, workspaces, openWorkspaceAccordion])
 
   const handleSelectWorkspace = (workspaceId: string) => {
+    setOpenWorkspaceAccordion(workspaceId)
     const ws = workspaces.find((w) => w.id === workspaceId)
-    if (ws?.defaultFolderId) {
-      navigate(`/workspaces/${workspaceId}/folders/${ws.defaultFolderId}`)
+    if (ws && (ws.defaultFolderRef || ws.defaultFolderId)) {
+      navigate(appRoutes.folder(ws, ws.defaultFolderRef || ws.defaultFolderId || ''))
+    } else if (ws) {
+      navigate(appRoutes.workspaceOverview(ws))
     } else {
-      navigate(`/workspaces/${workspaceId}/overview`)
+      navigate(appRoutes.workspaceOverview(workspaceId))
     }
     if (onCloseMobile) onCloseMobile()
   }
 
-  const handleSelectFolder = (workspaceId: string, folder: WorkspaceFolder) => {
-    navigate(`/workspaces/${workspaceId}/folders/${folder.id}`)
+  const handleSelectFolder = (
+    workspace: { id: string; ref?: string },
+    folder: WorkspaceFolder
+  ) => {
+    navigate(appRoutes.folder(workspace, folder))
     if (onCloseMobile) onCloseMobile()
   }
 
@@ -300,10 +314,12 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
       setCroppedWsAvatarPreview(null)
       setCroppedWsBannerFile(null)
       setCroppedWsBannerPreview(null)
-      if (created.defaultFolderId) {
-        navigate(`/workspaces/${created.id}/folders/${created.defaultFolderId}`)
+      if (created.defaultFolderRef || created.defaultFolderId) {
+        navigate(
+          appRoutes.folder(created, created.defaultFolderRef || created.defaultFolderId || '')
+        )
       } else {
-        navigate(`/workspaces/${created.id}/overview`)
+        navigate(appRoutes.workspaceOverview(created))
       }
       if (onCloseMobile) onCloseMobile()
     } finally {
@@ -337,7 +353,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
       })
       if (croppedFolderAvatarPreview) URL.revokeObjectURL(croppedFolderAvatarPreview)
       if (croppedFolderBannerPreview) URL.revokeObjectURL(croppedFolderBannerPreview)
-      const targetWs = newFolderWsId
+      const targetWs = workspaces.find((w) => w.id === newFolderWsId) || newFolderWsId
       setNewFolderWsId(null)
       setNewFolderName('')
       setNewFolderDescription('')
@@ -346,7 +362,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
       setCroppedFolderAvatarPreview(null)
       setCroppedFolderBannerFile(null)
       setCroppedFolderBannerPreview(null)
-      navigate(`/workspaces/${targetWs}/folders/${created.id}`)
+      navigate(appRoutes.folder(targetWs, created))
       if (onCloseMobile) onCloseMobile()
     } finally {
       setIsCreatingFolder(false)
@@ -464,10 +480,10 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
 
                       <AccordionContent className="px-2 pt-0.5 pb-2">
                         <SidebarWorkspaceFolders
-                          workspaceId={ws.id}
+                          workspace={ws}
                           isOpen={isWsOpen}
-                          currentWorkspaceId={currentWorkspaceId}
-                          currentFolderId={currentFolderId}
+                          routeWorkspaceParam={routeWorkspaceParam}
+                          routeFolderParam={routeFolderParam}
                           onSelectFolder={handleSelectFolder}
                           onAddFolder={(workspaceId) => setNewFolderWsId(workspaceId)}
                         />

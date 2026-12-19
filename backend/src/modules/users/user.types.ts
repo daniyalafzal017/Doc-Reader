@@ -28,6 +28,7 @@ export interface UserProfileStats {
 
 export interface UserDto {
   id: string
+  ref?: string
   name: string
   email: string
   role: string

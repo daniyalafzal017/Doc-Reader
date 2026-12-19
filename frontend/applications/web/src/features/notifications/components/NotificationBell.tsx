@@ -10,6 +10,7 @@ import {
   LoadMorePagination,
 } from '@packages/library'
 import { useNotifications } from '../hooks/useNotifications'
+import { appRoutes } from '../../../utils/routes'
 import type { NotificationItem } from '../../../types/models'
 
 export const NotificationBell: FC = () => {
@@ -34,19 +35,20 @@ export const NotificationBell: FC = () => {
       await markRead(item.id).catch(() => {})
     }
     setOpen(false)
+    const wsRef = item.workspaceRef || item.workspaceId
+    const fldRef = item.folderRef || item.folderId
+    const docRef = item.entityRef || item.entityId
     if (
-      item.workspaceId &&
-      item.folderId &&
-      item.entityId &&
+      wsRef &&
+      fldRef &&
+      docRef &&
       (item.eventType === 'file.uploaded' || item.eventType === 'file.updated')
     ) {
-      navigate(
-        `/workspaces/${item.workspaceId}/folders/${item.folderId}/files/${item.entityId}`
-      )
-    } else if (item.workspaceId && item.folderId) {
-      navigate(`/workspaces/${item.workspaceId}/folders/${item.folderId}`)
-    } else if (item.workspaceId) {
-      navigate(`/workspaces/${item.workspaceId}/overview`)
+      navigate(appRoutes.content(wsRef, fldRef, docRef))
+    } else if (wsRef && fldRef) {
+      navigate(appRoutes.folder(wsRef, fldRef))
+    } else if (wsRef) {
+      navigate(appRoutes.workspaceOverview(wsRef))
     }
   }
 

@@ -9,6 +9,7 @@ import {
   type MarkdownCitation,
 } from '@packages/library'
 import { useRagQuery } from '../hooks/useDocumentAi'
+import { appRoutes } from '../../../utils/routes'
 import type { AiPipelineType, AiProviderId, RagCitation } from '../types'
 
 interface RagChatPanelProps {
@@ -132,9 +133,13 @@ export const RagChatPanel: FC<RagChatPanelProps> = ({
 
   const handleOpenCitation = (cite: MarkdownCitation) => {
     onNavigateCitation?.()
-    if (cite.workspaceId && cite.folderId) {
+    if ((cite.workspaceRef || cite.workspaceId) && (cite.folderRef || cite.folderId)) {
       navigate(
-        `/workspaces/${cite.workspaceId}/folders/${cite.folderId}/files/${cite.documentId}`
+        appRoutes.content(
+          cite.workspaceRef || cite.workspaceId || '',
+          cite.folderRef || cite.folderId || '',
+          cite.documentRef || cite.documentId
+        )
       )
     }
   }
