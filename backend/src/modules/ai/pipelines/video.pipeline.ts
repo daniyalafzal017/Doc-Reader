@@ -10,7 +10,6 @@ import {
   visionCompletion,
   type AiProviderId,
 } from '../../../config/ai.js'
-import { uploadObject } from '../../../config/storage.js'
 import type {
   FrameInsight,
   PipelineExtractionResult,
@@ -60,64 +59,12 @@ interface VideoSummaryJson {
   tags?: string[]
 }
 
-export async function extractVideoFrameAtTimestamp(params: {
-  buffer: Buffer
-  fileName: string
-  timestampSec: number
-}): Promise<Buffer | null> {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'intellidocs-frame-'))
-  const ext = path.extname(params.fileName) || '.mp4'
-  const inputPath = path.join(tmpDir, `input${ext}`)
-  const outputPath = path.join(tmpDir, 'frame.jpg')
-
-  try {
-    const ffmpegBin = resolveFfmpegPath()
-    await fs.writeFile(inputPath, params.buffer)
-
-    const trySeekSeconds = Array.from(
-      new Set([Math.max(0, Math.round(params.timestampSec || 0)), 0])
-    )
-    for (const sec of trySeekSeconds) {
-      try {
-        await execFileAsync(ffmpegBin, [
-          '-y',
-          '-ss',
-          String(sec),
-          '-i',
-          inputPath,
-          '-frames:v',
-          '1',
-          '-vf',
-          "scale='min(768,iw)':-2",
-          '-q:v',
-          '3',
-          outputPath,
-        ])
-        const outBuf = await fs.readFile(outputPath).catch(() => null)
-        if (outBuf && outBuf.byteLength > 200) {
-          return outBuf
-        }
-      } catch {
-        // Retry fallback at 0s if target seek failed
-      }
-    }
-    return null
-  } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
-  }
-}
-
 export async function runVideoOrAudioPipeline(params: {
   buffer: Buffer
   fileName: string
   mimeType: string
   isAudioOnly: boolean
   preferredProvider?: AiProviderId
-  storageContext?: {
-    workspaceId: string
-    folderId: string
-    documentId: string
-  }
   onProgress?: ProgressReporter
 }): Promise<PipelineExtractionResult> {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'intellidocs-media-'))
@@ -136,7 +83,7 @@ export async function runVideoOrAudioPipeline(params: {
     let visionModel = ''
 
     if (params.isAudioOnly) {
-      params.onProgress?.('extracting', 40, 'Transcribing spoken audio via Whisper...')
+      params.onProgress?.('extracting', 40, 'Transcribing spoken audio via Whisper for Audio RAG...')
       if (params.buffer.byteLength <= 24 * 1024 * 1024) {
         try {
           const tRes = await transcribeAudio({
@@ -159,7 +106,7 @@ export async function runVideoOrAudioPipeline(params: {
       durationSec = await probeDurationSeconds(ffmpegBin, inputPath)
 
       // 1. Extract audio track (mono 16kHz MP3) and transcribe speech via Groq Whisper
-      params.onProgress?.('extracting', 28, 'Extracting audio stream with FFmpeg...')
+      params.onProgress?.('extracting', 28, 'Extracting video audio stream with FFmpeg for Video RAG...')
       const audioPath = path.join(tmpDir, 'extracted-audio.mp3')
       try {
         await execFileAsync(ffmpegBin, [
@@ -177,7 +124,7 @@ export async function runVideoOrAudioPipeline(params: {
         ])
         const audioBuffer = await fs.readFile(audioPath)
         if (audioBuffer.byteLength > 256 && audioBuffer.byteLength <= 24 * 1024 * 1024) {
-          params.onProgress?.('ocr', 45, 'Transcribing speech with Whisper...')
+          params.onProgress?.('extracting', 45, 'Transcribing video speech with Whisper for Video RAG...')
           const tRes = await transcribeAudio({
             buffer: audioBuffer,
             filename: 'extracted-audio.mp3',
@@ -196,7 +143,7 @@ export async function runVideoOrAudioPipeline(params: {
       }
 
       // 2. Extract up to 5 evenly spaced keyframes and analyze via Vision LLM
-      params.onProgress?.('analyzing', 62, 'Extracting & analyzing video keyframes...')
+      params.onProgress?.('analyzing', 62, 'Extracting & analyzing video keyframes for Video RAG...')
       const targetFrames = 5
       const safeDuration = durationSec > 0.5 ? durationSec : 5
       const fpsExpr = (targetFrames / safeDuration).toFixed(4)
@@ -221,10 +168,6 @@ export async function runVideoOrAudioPipeline(params: {
           .sort()
 
         if (files.length > 0) {
-          const safeWs = params.storageContext?.workspaceId.replace(/[^a-zA-Z0-9._-]/g, '_')
-          const safeFolder = params.storageContext?.folderId.replace(/[^a-zA-Z0-9._-]/g, '_')
-          const safeDoc = params.storageContext?.documentId.replace(/[^a-zA-Z0-9._-]/g, '_')
-
           const images = await Promise.all(
             files.map(async (f, idx) => {
               const buf = await fs.readFile(path.join(tmpDir, f))
@@ -233,25 +176,11 @@ export async function runVideoOrAudioPipeline(params: {
                   ? 0
                   : Math.round((idx / files.length) * safeDuration)
 
-              let frameStorageKey: string | undefined
-              if (safeWs && safeFolder && safeDoc && buf.byteLength > 100) {
-                const candidateKey = `ai-frames/${safeWs}/${safeFolder}/${safeDoc}/frame-${idx + 1}.jpg`
-                const uploaded = await uploadObject({
-                  key: candidateKey,
-                  body: buf,
-                  contentType: 'image/jpeg',
-                }).catch(() => null)
-                if (uploaded) {
-                  frameStorageKey = uploaded.key
-                }
-              }
-
               return {
                 mimeType: 'image/jpeg',
                 base64: buf.toString('base64'),
                 label: `Frame ${idx + 1} (approx ${approxSec}s)`,
                 approxSec,
-                frameStorageKey,
               }
             })
           )
@@ -292,33 +221,23 @@ export async function runVideoOrAudioPipeline(params: {
                   timestampSec: frameMeta.approxSec,
                   description: (item.description || '').trim() || 'Visual frame captured.',
                   ...(item.detectedText ? { detectedText: item.detectedText.trim() } : {}),
-                  ...(frameMeta.frameStorageKey
-                    ? { frameStorageKey: frameMeta.frameStorageKey }
-                    : {}),
                 })
               })
             } else if (parsedFrames.visualSummary) {
               frameInsights.push({
                 timestampSec: 0,
                 description: parsedFrames.visualSummary.trim(),
-                ...(images[0]?.frameStorageKey
-                  ? { frameStorageKey: images[0].frameStorageKey }
-                  : {}),
               })
             }
           } catch (visionErr) {
-            // Preserve persisted keyframe keys even when Vision LLM hits quota
             images.forEach((frameMeta) => {
               frameInsights.push({
                 timestampSec: frameMeta.approxSec,
                 description: `Video keyframe captured at ${frameMeta.approxSec}s.`,
-                ...(frameMeta.frameStorageKey
-                  ? { frameStorageKey: frameMeta.frameStorageKey }
-                  : {}),
               })
             })
             console.warn(
-              '[VideoPipeline] Vision analysis skipped, kept extracted keyframes:',
+              '[VideoPipeline] Vision analysis skipped, kept frame timestamps:',
               visionErr instanceof Error ? visionErr.message : visionErr
             )
           }
@@ -332,7 +251,13 @@ export async function runVideoOrAudioPipeline(params: {
     }
 
     // 3. Synthesize complete summary from Transcript + Visual Frame Insights
-    params.onProgress?.('analyzing', 78, 'Synthesizing full video transcript & visual summary...')
+    params.onProgress?.(
+      'analyzing',
+      78,
+      params.isAudioOnly
+        ? 'Summarizing audio transcript for Audio RAG...'
+        : 'Synthesizing video transcript & keyframes for Video RAG...'
+    )
     const frameBlock = frameInsights
       .map(
         (f, i) =>

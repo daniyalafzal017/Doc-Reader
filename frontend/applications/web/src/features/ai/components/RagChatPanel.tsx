@@ -1,6 +1,6 @@
 import { useState, type FC, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bot, Download, FileText, Image as ImageIcon, Send, Sparkles, User } from 'lucide-react'
+import { Bot, FileText, Send, Sparkles, User } from 'lucide-react'
 import {
   MarkdownViewer,
   Spinner,
@@ -9,7 +9,7 @@ import {
   type MarkdownCitation,
 } from '@packages/library'
 import { useRagQuery } from '../hooks/useDocumentAi'
-import type { AiChatImageItem, AiPipelineType, AiProviderId, RagCitation } from '../types'
+import type { AiPipelineType, AiProviderId, RagCitation } from '../types'
 
 interface RagChatPanelProps {
   documentId?: string
@@ -24,7 +24,6 @@ interface ChatTurn {
   id: string
   role: 'user' | 'assistant'
   content: string
-  images?: AiChatImageItem[]
   citations?: RagCitation[]
   provider?: string
   model?: string
@@ -104,7 +103,6 @@ export const RagChatPanel: FC<RagChatPanelProps> = ({
         folderId,
         workspaceId,
         provider: provider === 'auto' ? undefined : provider,
-        responseMode: provider === 'pollinations' ? 'image' : 'auto',
         history: nextTurns.slice(-6).map((t) => ({ role: t.role, content: t.content })),
       })
 
@@ -114,7 +112,6 @@ export const RagChatPanel: FC<RagChatPanelProps> = ({
           id: `a-${Date.now()}`,
           role: 'assistant',
           content: res.answer,
-          images: res.images,
           citations: res.citations,
           provider: res.provider,
           model: res.model,
@@ -167,7 +164,6 @@ export const RagChatPanel: FC<RagChatPanelProps> = ({
           <option value="groq">Groq GPT-OSS 120B (Live Free)</option>
           <option value="gemini">Gemini 3.5 Flash (Live Free)</option>
           <option value="openrouter">OpenRouter Nemotron (Live Free)</option>
-          <option value="pollinations">FLUX Image Generator (Live Free)</option>
         </select>
       </div>
 
@@ -226,48 +222,12 @@ export const RagChatPanel: FC<RagChatPanelProps> = ({
             </div>
 
             {turn.role === 'assistant' ? (
-              <div className="space-y-3">
-                {turn.images && turn.images.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {turn.images.map((img) => (
-                      <div
-                        key={img.id}
-                        className="rounded-lg border border-border bg-card overflow-hidden"
-                      >
-                        <a href={img.url} target="_blank" rel="noopener noreferrer">
-                          <img
-                            src={img.url}
-                            alt={img.caption || 'AI image'}
-                            className="w-full max-h-60 object-cover"
-                          />
-                        </a>
-                        <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] border-t border-border/60">
-                          <span className="inline-flex items-center gap-1 truncate font-medium text-foreground">
-                            <ImageIcon className="h-3 w-3 text-primary shrink-0" />
-                            <span className="truncate">{img.caption}</span>
-                          </span>
-                          <a
-                            href={img.url}
-                            download={img.caption || 'image.jpg'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-muted-foreground hover:text-foreground shrink-0"
-                            title="Download"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                          </a>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <MarkdownViewer
-                  content={turn.content}
-                  compact
-                  citations={turn.citations}
-                  onOpenCitation={handleOpenCitation}
-                />
-              </div>
+              <MarkdownViewer
+                content={turn.content}
+                compact
+                citations={turn.citations}
+                onOpenCitation={handleOpenCitation}
+              />
             ) : (
               <div className="text-foreground leading-relaxed whitespace-pre-wrap break-words">
                 {turn.content}

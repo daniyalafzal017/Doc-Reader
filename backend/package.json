@@ -5,9 +5,13 @@
   "type": "module",
   "description": "Intelli Docs Modular Monolith Node.js + TypeScript Backend wired to Neon",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx watch src/server.ts --env=development",
+    "dev:staging": "tsx watch src/server.ts --env=staging",
+    "dev:prod": "tsx watch src/server.ts --env=production",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
+    "start:staging": "node dist/server.js --env=staging",
+    "start:prod": "node dist/server.js --env=production",
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx src/shared/db/migrate.ts",
     "db:seed": "tsx src/shared/db/seed.ts"

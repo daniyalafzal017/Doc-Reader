@@ -303,11 +303,6 @@ export const AssistantComposer: FC<AssistantComposerProps> = ({
                 <SlidersHorizontal className="h-3 w-3" />
                 Tools
               </button>
-              {modelChoice === 'pollinations' && (
-                <span className="h-7 px-2.5 rounded-full bg-primary/10 border border-primary/30 text-[11px] font-semibold text-primary inline-flex items-center">
-                  Image Output
-                </span>
-              )}
             </div>
 
             <select
@@ -322,7 +317,6 @@ export const AssistantComposer: FC<AssistantComposerProps> = ({
               <option value="groq">Groq GPT-OSS 120B (Live Free)</option>
               <option value="gemini">Gemini 3.5 Flash (Live Free)</option>
               <option value="openrouter">OpenRouter Nemotron (Live Free)</option>
-              <option value="pollinations">FLUX Image Generator (Live Free)</option>
             </select>
           </div>
         </form>

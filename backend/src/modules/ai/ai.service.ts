@@ -38,18 +38,12 @@ export const AiService = {
             configured: Boolean(env.geminiApiKey),
             defaultModel: FREE_PROVIDER_MODELS.gemini.text,
             visionModel: FREE_PROVIDER_MODELS.gemini.vision,
-            imageModel: FREE_PROVIDER_MODELS.gemini.image,
             embeddingModel: FREE_PROVIDER_MODELS.gemini.embedding,
           },
           openrouter: {
             configured: Boolean(env.openRouterApiKey),
             defaultModel: FREE_PROVIDER_MODELS.openrouter.text,
             visionModel: FREE_PROVIDER_MODELS.openrouter.vision,
-          },
-          pollinations: {
-            configured: true,
-            imageModel: FREE_PROVIDER_MODELS.pollinations.image,
-            fallbackModel: FREE_PROVIDER_MODELS.pollinations.imageFallback,
           },
         },
         pipelines: [

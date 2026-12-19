@@ -31,6 +31,17 @@ export const manageWorkspacesService = {
     )
   },
 
+  async bulkDeleteWorkspaces(workspaceIds: string[]): Promise<{
+    deletedCount: number
+    skippedCount: number
+    deletedIds: string[]
+    errors: string[]
+  }> {
+    return apiClient.post(API_ENDPOINTS.WORKSPACES.BULK_DELETE, {
+      workspaceIds,
+    })
+  },
+
   async leaveWorkspace(
     workspaceId: string,
     userId: string

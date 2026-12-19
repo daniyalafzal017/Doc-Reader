@@ -35,3 +35,12 @@ export const addFolderMemberBodySchema = z
 export const updateFolderMemberRoleBodySchema = z.object({
   role: z.enum(FOLDER_ROLES),
 })
+
+export const bulkMoveFoldersBodySchema = z.object({
+  folderIds: z.array(z.string().min(1)).min(1).max(100),
+  targetWorkspaceId: z.string().min(1),
+})
+
+export const bulkDeleteFoldersBodySchema = z.object({
+  folderIds: z.array(z.string().min(1)).min(1).max(100),
+})

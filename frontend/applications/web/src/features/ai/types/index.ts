@@ -3,21 +3,6 @@ export type AiProviderId =
   | 'groq'
   | 'gemini'
   | 'openrouter'
-  | 'pollinations'
-
-export interface AiChatImageItem {
-  id: string
-  url: string
-  caption: string
-  prompt?: string
-  kind: 'generated' | 'storage' | 'video_frame' | 'user'
-  provider?: string
-  model?: string
-  documentId?: string
-  timestampSec?: number
-  width?: number
-  height?: number
-}
 
 export type AiPipelineType =
   | 'image'
@@ -125,7 +110,6 @@ export interface RagQueryPayload {
   workspaceId?: string
   topK?: number
   provider?: AiProviderId
-  responseMode?: 'auto' | 'text' | 'image'
   history?: Array<{ role: 'user' | 'assistant'; content: string }>
 }
 
@@ -148,7 +132,6 @@ export interface AiChatMessage {
   content: string
   attachedFiles: Array<{ id: string; name: string }>
   attachedUsers: Array<{ id: string; name: string }>
-  images?: AiChatImageItem[]
   citations?: RagCitation[]
   provider?: string | null
   model?: string | null
@@ -164,7 +147,6 @@ export interface RagQueryScopeInfo {
 
 export interface RagQueryResponse {
   answer: string
-  images?: AiChatImageItem[]
   citations: RagCitation[]
   provider: string
   model: string

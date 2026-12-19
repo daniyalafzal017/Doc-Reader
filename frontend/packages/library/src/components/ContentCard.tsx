@@ -10,6 +10,7 @@ import {
   Loader2,
 } from 'lucide-react'
 import { cn } from '../utils/cn'
+import { Checkbox } from './primitives/Checkbox'
 import { ThemeAvatar } from './ThemeAvatar'
 import { Thumbnail } from './Thumbnail'
 
@@ -109,7 +110,12 @@ export const ContentCard = React.forwardRef<HTMLDivElement, ContentCardProps>(
 
     const handleCardClick = (e: React.MouseEvent<HTMLDivElement>) => {
       const target = e.target as HTMLElement
-      if (target.closest('button') || target.closest('a') || target.closest('input')) {
+      if (
+        target.closest('button') ||
+        target.closest('a') ||
+        target.closest('input') ||
+        target.closest('[role="checkbox"]')
+      ) {
         return
       }
       onClick?.(e)
@@ -147,13 +153,16 @@ export const ContentCard = React.forwardRef<HTMLDivElement, ContentCardProps>(
           {/* Top Left: Selectable Checkbox & Private Pill */}
           <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-10">
             {selectable && (
-              <input
-                type="checkbox"
-                checked={isSelected}
-                onChange={(e) => onSelect?.(e.target.checked)}
-                className="h-4 w-4 rounded border-border text-primary focus:ring-primary cursor-pointer shadow-xs bg-background/90"
+              <div
                 onClick={(e) => e.stopPropagation()}
-              />
+                className="flex items-center justify-center rounded-lg bg-card/95 backdrop-blur-md border border-border/80 p-1 shadow-xs"
+              >
+                <Checkbox
+                  checked={isSelected}
+                  onCheckedChange={(checked) => onSelect?.(checked === true)}
+                  aria-label={`Select ${title}`}
+                />
+              </div>
             )}
 
             {isPrivate && (
@@ -171,10 +180,10 @@ export const ContentCard = React.forwardRef<HTMLDivElement, ContentCardProps>(
                 className={cn(
                   'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold backdrop-blur-md shadow-xs border',
                   status.toLowerCase() === 'indexed' || status.toLowerCase() === 'ready'
-                    ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                    ? 'bg-primary/15 text-primary border-primary/35'
                     : status.toLowerCase() === 'processing' || status.toLowerCase() === 'syncing'
-                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40'
-                    : 'bg-destructive/20 text-destructive border-destructive/40'
+                    ? 'bg-accent/15 text-accent border-accent/35'
+                    : 'bg-destructive/15 text-destructive border-destructive/35'
                 )}
               >
                 {status.toLowerCase() === 'processing' || status.toLowerCase() === 'syncing' ? (

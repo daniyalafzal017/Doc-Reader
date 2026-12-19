@@ -90,6 +90,65 @@ export const folderService = {
     )
   },
 
+  bulkMoveFiles: async (
+    fileIds: string[],
+    targetFolderId: string
+  ): Promise<{
+    movedCount: number
+    skippedCount: number
+    movedIds: string[]
+    targetFolderId: string
+    targetWorkspaceId: string
+  }> => {
+    return apiClient.post(API_ENDPOINTS.DOCUMENTS.BULK_MOVE, {
+      fileIds,
+      targetFolderId,
+    })
+  },
+
+  bulkDeleteFiles: async (
+    fileIds: string[],
+    permanent = false
+  ): Promise<{
+    deletedCount: number
+    skippedCount: number
+    deletedIds: string[]
+    errors: string[]
+  }> => {
+    return apiClient.post(API_ENDPOINTS.DOCUMENTS.BULK_DELETE, {
+      fileIds,
+      permanent,
+    })
+  },
+
+  bulkMoveFolders: async (
+    folderIds: string[],
+    targetWorkspaceId: string
+  ): Promise<{
+    movedCount: number
+    skippedCount: number
+    movedIds: string[]
+    targetWorkspaceId: string
+  }> => {
+    return apiClient.post(API_ENDPOINTS.FOLDERS.BULK_MOVE, {
+      folderIds,
+      targetWorkspaceId,
+    })
+  },
+
+  bulkDeleteFolders: async (
+    folderIds: string[]
+  ): Promise<{
+    deletedCount: number
+    skippedCount: number
+    deletedIds: string[]
+    errors: string[]
+  }> => {
+    return apiClient.post(API_ENDPOINTS.FOLDERS.BULK_DELETE, {
+      folderIds,
+    })
+  },
+
   addFolderMember: async (
     folderId: string,
     payload: AddFolderMemberPayload

@@ -5,11 +5,17 @@
   "type": "module",
   "scripts": {
     "dev:backend": "npm --prefix backend run dev",
+    "dev:backend:staging": "npm --prefix backend run dev:staging",
     "dev:frontend": "pnpm --dir frontend run dev",
+    "dev:frontend:staging": "pnpm --dir frontend run dev:staging",
     "build:backend": "npm --prefix backend run build",
     "build:frontend": "pnpm --dir frontend run build",
     "build": "npm run build:backend && npm run build:frontend",
+    "build:staging": "npm run build:backend && pnpm --dir frontend run build:staging",
+    "build:prod": "npm run build:backend && pnpm --dir frontend run build:prod",
     "start:backend": "npm --prefix backend run start",
+    "start:backend:staging": "npm --prefix backend run start:staging",
+    "start:backend:prod": "npm --prefix backend run start:prod",
     "db:migrate": "npm --prefix backend run db:migrate",
     "db:seed": "npm --prefix backend run db:seed"
   },

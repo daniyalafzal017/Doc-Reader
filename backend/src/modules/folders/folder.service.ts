@@ -470,4 +470,93 @@ export const FolderService = {
 
     return getObjectBuffer(key)
   },
+
+  async bulkMove(
+    folderIds: string[],
+    targetWorkspaceId: string,
+    actingUserId?: string
+  ): Promise<{
+    movedCount: number
+    skippedCount: number
+    movedIds: string[]
+    targetWorkspaceId: string
+  }> {
+    const uniqueIds = Array.from(new Set(folderIds.filter(Boolean)))
+    const targetWs = await WorkspaceModel.findById(targetWorkspaceId, actingUserId)
+    if (!targetWs) {
+      throw new HttpError(404, `Target workspace not found: ${targetWorkspaceId}`)
+    }
+    if (actingUserId && !targetWs.currentUserRole && targetWs.ownerId !== actingUserId) {
+      throw new HttpError(403, 'You do not have access to the target workspace.')
+    }
+
+    const movableIds: string[] = []
+    let skippedCount = 0
+
+    for (const folderId of uniqueIds) {
+      const folder = await FolderModel.findRawById(folderId)
+      if (!folder || folder.workspace_id === targetWorkspaceId) {
+        skippedCount++
+        continue
+      }
+      try {
+        await assertFolderPermission(
+          folderId,
+          actingUserId,
+          'canManageFolder',
+          'Only the folder creator can move this folder.'
+        )
+        movableIds.push(folderId)
+      } catch {
+        skippedCount++
+      }
+    }
+
+    if (movableIds.length > 0) {
+      await FolderModel.moveFoldersToWorkspace(movableIds, targetWorkspaceId)
+      await cache.delByPrefix('folders:')
+      await cache.delByPrefix('workspaces:')
+      await cache.delByPrefix('storage:')
+    }
+
+    return {
+      movedCount: movableIds.length,
+      skippedCount,
+      movedIds: movableIds,
+      targetWorkspaceId,
+    }
+  },
+
+  async bulkDelete(
+    folderIds: string[],
+    actingUserId?: string,
+    actingUserName?: string
+  ): Promise<{
+    deletedCount: number
+    skippedCount: number
+    deletedIds: string[]
+    errors: string[]
+  }> {
+    const uniqueIds = Array.from(new Set(folderIds.filter(Boolean)))
+    const deletedIds: string[] = []
+    const errors: string[] = []
+
+    for (const folderId of uniqueIds) {
+      try {
+        await this.delete(folderId, actingUserId, actingUserName)
+        deletedIds.push(folderId)
+      } catch (err) {
+        errors.push(
+          `${folderId}: ${err instanceof Error ? err.message : 'Unable to delete folder'}`
+        )
+      }
+    }
+
+    return {
+      deletedCount: deletedIds.length,
+      skippedCount: uniqueIds.length - deletedIds.length,
+      deletedIds,
+      errors,
+    }
+  },
 }

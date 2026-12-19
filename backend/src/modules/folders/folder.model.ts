@@ -472,4 +472,77 @@ export const FolderModel = {
     )
     return Boolean(res.rows[0])
   },
+
+  async moveFoldersToWorkspace(
+    folderIds: string[],
+    targetWorkspaceId: string
+  ): Promise<number> {
+    if (folderIds.length === 0) return 0
+
+    const bytesRes = await query<{ workspace_id: string; total_bytes: string }>(
+      `SELECT workspace_id, COALESCE(SUM(size_bytes), 0)::text AS total_bytes
+       FROM documents
+       WHERE folder_id = ANY($1::text[]) AND deleted_at IS NULL
+       GROUP BY workspace_id`,
+      [folderIds]
+    )
+
+    await query(
+      `UPDATE folders
+       SET workspace_id = $2, updated_at = NOW()
+       WHERE id = ANY($1::text[])`,
+      [folderIds, targetWorkspaceId]
+    )
+    await query(
+      `UPDATE documents
+       SET workspace_id = $2, updated_at = NOW()
+       WHERE folder_id = ANY($1::text[])`,
+      [folderIds, targetWorkspaceId]
+    )
+    await query(
+      `UPDATE document_ai_analyses
+       SET workspace_id = $2, updated_at = NOW()
+       WHERE folder_id = ANY($1::text[])`,
+      [folderIds, targetWorkspaceId]
+    )
+    await query(
+      `UPDATE document_chunks
+       SET workspace_id = $2
+       WHERE folder_id = ANY($1::text[])`,
+      [folderIds, targetWorkspaceId]
+    )
+    await query(
+      `UPDATE ai_chat_sessions
+       SET workspace_id = $2, updated_at = NOW()
+       WHERE folder_id = ANY($1::text[])`,
+      [folderIds, targetWorkspaceId]
+    )
+
+    let totalIncomingBytes = 0
+    for (const row of bytesRes.rows) {
+      if (row.workspace_id !== targetWorkspaceId) {
+        const delta = Number(row.total_bytes || 0)
+        if (delta > 0) {
+          totalIncomingBytes += delta
+          await query(
+            `UPDATE workspaces
+             SET storage_used_bytes = GREATEST(0, storage_used_bytes - $2), updated_at = NOW()
+             WHERE id = $1`,
+            [row.workspace_id, delta]
+          )
+        }
+      }
+    }
+
+    if (totalIncomingBytes > 0) {
+      await query(
+        `UPDATE workspaces
+         SET storage_used_bytes = storage_used_bytes + $2, updated_at = NOW()
+         WHERE id = $1`,
+        [targetWorkspaceId, totalIncomingBytes]
+      )
+    }
+
+    return folderIds.length
+  },
 }

@@ -24,6 +24,10 @@ import { notificationsRouter } from './modules/notifications/notification.routes
 export function createApp() {
   const app = express()
 
+  if (env.isProduction || env.isStaging) {
+    app.set('trust proxy', 1)
+  }
+
   app.use(helmet())
   app.use(
     compression({
@@ -40,12 +44,19 @@ export function createApp() {
   )
   app.use(
     cors({
-      origin: [env.frontendUrl, 'http://localhost:5173', 'http://127.0.0.1:5173'],
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true)
+        const normalized = origin.replace(/\/+$/, '')
+        if (env.corsOrigins.includes(normalized)) {
+          return callback(null, true)
+        }
+        return callback(new Error(`CORS origin not allowed: ${origin}`))
+      },
       credentials: true,
     })
   )
   app.use(responseTimeMiddleware)
-  app.use(morgan('dev'))
+  app.use(morgan(env.logFormat))
   app.use(express.json({ limit: '15mb' }))
   app.use(express.urlencoded({ extended: true }))
   app.use(attachUser)
@@ -53,6 +64,7 @@ export function createApp() {
   app.get('/', (_req, res) => {
     res.json({
       name: 'Intelli Docs API',
+      environment: env.appEnv,
       architecture: 'Modular Monolith (Node.js + Express + Neon)',
       health: '/api/health',
       servicesHealth: '/api/health/services',

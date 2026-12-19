@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Camera,
   Folder,
@@ -10,7 +11,6 @@ import {
   Search,
   ArrowLeft,
   CheckCircle2,
-  Share2,
   Trash2,
   Download,
   Filter,
@@ -19,8 +19,10 @@ import {
   Eye,
   Pencil,
   Sparkles,
+  Users,
 } from 'lucide-react'
 import {
+  ActionMenuPopover,
   ThemeButton,
   ThemeInput,
   ThemeAvatar,
@@ -40,12 +42,17 @@ import {
   Spinner,
   FileViewerModal,
   LoadMorePagination,
+  SelectAllControl,
+  SelectionActionBar,
   Thumbnail,
   ImageCropperModal,
   type FileViewerFile,
   type ViewMode,
   type TableColumn,
 } from '@packages/library'
+import { queryKeys } from '../../../config/queryKeys'
+import { BulkMoveModal } from '../../../components/common/BulkMoveModal'
+import { EntityMediaPicker } from '../../workspace/components/WorkspaceMediaPickerFields'
 import {
   useFolderDetail,
   useInfiniteFolderDocuments,
@@ -56,6 +63,7 @@ import { useAuthStore } from '../../../store/useAuthStore'
 import { PaginationControls } from '../../../components/common/PaginationControls'
 import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
 import { FolderAiAssistant } from '../../ai/components/FolderAiAssistant'
+import { getMediaProcessingLabels } from '../../ai/utils/processingLabels'
 import { PaginatedUserSelect } from '../../users/components/PaginatedUserSelect'
 import type { FolderMemberRole } from '../types'
 
@@ -90,6 +98,16 @@ export const FolderDetailPage: FC = () => {
   const folderAvatarInputRef = useRef<HTMLInputElement | null>(null)
   const folderCoverInputRef = useRef<HTMLInputElement | null>(null)
   const { user } = useAuthStore()
+  const queryClient = useQueryClient()
+  const [selectedDocIds, setSelectedDocIds] = useState<Set<string>>(new Set())
+  const [showBulkMoveModal, setShowBulkMoveModal] = useState(false)
+  const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false)
+  const [isBulkMoving, setIsBulkMoving] = useState(false)
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false)
+
+  useEffect(() => {
+    setSelectedDocIds(new Set())
+  }, [folderId])
 
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   const [searchDoc, setSearchDoc] = useState('')
@@ -429,15 +447,26 @@ export const FolderDetailPage: FC = () => {
   }
 
   const docsList: Array<
-    DisplayDocRow & { isOcrProcessing?: boolean; ocrPct?: number; ocrMessage?: string }
+    DisplayDocRow & {
+      isOcrProcessing?: boolean
+      ocrPct?: number
+      ocrMessage?: string
+      processingBadge?: string
+    }
   > = documents.map((d) => {
     const live = progressByDocId[d.id]
     const isOcrProcessing = Boolean(
       (live && live.stage !== 'completed' && live.stage !== 'failed') ||
         d.status === 'processing'
     )
+    const procLabels = getMediaProcessingLabels({
+      fileCategory: d.fileCategory,
+      extension: d.extension,
+      mimeType: d.type,
+      pipelineType: live?.pipelineType,
+    })
     const ocrPct = live?.progress ?? 15
-    const ocrMessage = live?.message || 'Extracting text via OCR...'
+    const ocrMessage = live?.message || procLabels.defaultMessage
     return {
       id: d.id,
       name: d.name,
@@ -460,19 +489,103 @@ export const FolderDetailPage: FC = () => {
         email: d.author?.email,
       },
       summary: isOcrProcessing
-        ? `OCR in progress (${ocrPct}%) — ${ocrMessage}`
+        ? `${procLabels.shortBadge} in progress (${ocrPct}%) — ${ocrMessage}`
         : d.summary,
       tags: d.tags || [],
       isOcrProcessing,
       ocrPct,
       ocrMessage,
+      processingBadge: procLabels.shortBadge,
     }
   })
 
   const filteredDocs = docsList
 
+  const selectedDocsArray = useMemo(() => Array.from(selectedDocIds), [selectedDocIds])
+  const allVisibleDocsSelected =
+    filteredDocs.length > 0 && filteredDocs.every((d) => selectedDocIds.has(d.id))
+
+  const toggleDocSelect = (docId: string, checked: boolean) => {
+    setSelectedDocIds((prev) => {
+      const next = new Set(prev)
+      if (checked) next.add(docId)
+      else next.delete(docId)
+      return next
+    })
+  }
+
+  const toggleSelectAllDocs = (checked: boolean) => {
+    setSelectedDocIds((prev) => {
+      const next = new Set(prev)
+      if (checked) {
+        filteredDocs.forEach((d) => next.add(d.id))
+      } else {
+        filteredDocs.forEach((d) => next.delete(d.id))
+      }
+      return next
+    })
+  }
+
+  const handleBulkMoveDocs = async (target: {
+    targetWorkspaceId: string
+    targetFolderId?: string
+  }) => {
+    if (!target.targetFolderId || selectedDocsArray.length === 0) return
+    setIsBulkMoving(true)
+    try {
+      const res = await folderService.bulkMoveFiles(
+        selectedDocsArray,
+        target.targetFolderId
+      )
+      await queryClient.invalidateQueries({ queryKey: queryKeys.folders.all() })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+      setSelectedDocIds(new Set())
+      setActionBanner({
+        type: res.movedCount > 0 ? 'success' : 'error',
+        text:
+          res.skippedCount > 0
+            ? `Moved ${res.movedCount} file${res.movedCount === 1 ? '' : 's'} (${res.skippedCount} skipped).`
+            : `Moved ${res.movedCount} file${res.movedCount === 1 ? '' : 's'} successfully.`,
+      })
+    } finally {
+      setIsBulkMoving(false)
+    }
+  }
+
+  const handleBulkDeleteDocs = async () => {
+    if (selectedDocsArray.length === 0) return
+    setIsBulkDeleting(true)
+    try {
+      const res = await folderService.bulkDeleteFiles(selectedDocsArray, false)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.folders.all() })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+      setSelectedDocIds(new Set())
+      setShowBulkDeleteDialog(false)
+      setActionBanner({
+        type: res.deletedCount > 0 ? 'success' : 'error',
+        text:
+          res.skippedCount > 0
+            ? `Deleted ${res.deletedCount} file${res.deletedCount === 1 ? '' : 's'} (${res.skippedCount} skipped).`
+            : `Moved ${res.deletedCount} file${res.deletedCount === 1 ? '' : 's'} to trash.`,
+      })
+    } catch (err: unknown) {
+      setActionBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to delete selected files.',
+      })
+    } finally {
+      setIsBulkDeleting(false)
+    }
+  }
+
   const docColumns: TableColumn<
-    DisplayDocRow & { isOcrProcessing?: boolean; ocrPct?: number }
+    DisplayDocRow & {
+      isOcrProcessing?: boolean
+      ocrPct?: number
+      processingBadge?: string
+    }
   >[] = [
     {
       id: 'name',
@@ -517,7 +630,7 @@ export const FolderDetailPage: FC = () => {
         doc.isOcrProcessing ? (
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/25">
             <Spinner size="sm" />
-            OCR {doc.ocrPct ?? 15}%
+            {doc.processingBadge || 'RAG Indexing'} {doc.ocrPct ?? 15}%
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
@@ -857,35 +970,7 @@ export const FolderDetailPage: FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {permissions.canManageFolder && (
-            <>
-              <ThemeButton
-                variant="outline"
-                size="sm"
-                leftIcon={<Pencil className="h-3.5 w-3.5" />}
-                onClick={handleOpenEditFolder}
-              >
-                Edit Folder
-              </ThemeButton>
-              <ThemeButton
-                variant="destructive"
-                size="sm"
-                leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-                onClick={() => setShowDeleteFolderDialog(true)}
-              >
-                Delete Folder
-              </ThemeButton>
-            </>
-          )}
-          <ThemeButton
-            variant="outline"
-            size="sm"
-            leftIcon={<Share2 className="h-3.5 w-3.5" />}
-            onClick={() => setShowMembersModal(true)}
-          >
-            {permissions.canManageMembers ? 'Members & Roles' : 'Members'}
-          </ThemeButton>
+        <div className="flex items-center gap-2 shrink-0">
           {permissions.canUploadFiles && (
             <ThemeButton
               variant="primary"
@@ -898,6 +983,52 @@ export const FolderDetailPage: FC = () => {
               Upload File
             </ThemeButton>
           )}
+          <ActionMenuPopover
+            ariaLabel="Folder actions"
+            items={[
+              {
+                id: 'members',
+                label: permissions.canManageMembers ? 'Members & Roles' : 'View Members',
+                description: `${membersPagination?.total ?? folder.membersCount} collaborator${(membersPagination?.total ?? folder.membersCount) === 1 ? '' : 's'}`,
+                icon: <Users className="h-3.5 w-3.5" />,
+                onClick: () => setShowMembersModal(true),
+              },
+              {
+                id: 'edit-folder',
+                label: 'Edit Folder',
+                description: 'Name, description & privacy',
+                icon: <Pencil className="h-3.5 w-3.5" />,
+                hidden: !permissions.canManageFolder,
+                onClick: handleOpenEditFolder,
+              },
+              {
+                id: 'folder-avatar',
+                label: folder.avatar ? 'Change Folder Image' : 'Upload Folder Image',
+                description: 'Cropped 512×512 icon',
+                icon: <Camera className="h-3.5 w-3.5" />,
+                hidden: !permissions.canManageFolder,
+                onClick: () => folderAvatarInputRef.current?.click(),
+              },
+              {
+                id: 'folder-cover',
+                label: folder.coverImage ? 'Change Cover Banner' : 'Upload Cover Banner',
+                description: 'Cropped 1200×400 banner',
+                icon: <ImageIcon className="h-3.5 w-3.5" />,
+                hidden: !permissions.canManageFolder,
+                onClick: () => folderCoverInputRef.current?.click(),
+              },
+              {
+                id: 'delete-folder',
+                label: 'Delete Folder',
+                description: 'Remove folder and its files',
+                icon: <Trash2 className="h-3.5 w-3.5" />,
+                destructive: true,
+                separatorBefore: true,
+                hidden: !permissions.canManageFolder,
+                onClick: () => setShowDeleteFolderDialog(true),
+              },
+            ]}
+          />
         </div>
       </div>
 
@@ -938,16 +1069,38 @@ export const FolderDetailPage: FC = () => {
               />
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
                 <Filter className="h-3.5 w-3.5" />
                 <span>
                   Showing {filteredDocs.length} of {docsTotalCount} files
                 </span>
               </div>
+              <SelectAllControl
+                totalCount={filteredDocs.length}
+                selectedCount={selectedDocsArray.length}
+                onToggleAll={toggleSelectAllDocs}
+              />
               <ViewToggle view={viewMode} onChange={setViewMode} />
             </div>
           </div>
+
+          <SelectionActionBar
+            selectedCount={selectedDocsArray.length}
+            totalCount={filteredDocs.length}
+            itemLabel={selectedDocsArray.length === 1 ? 'file' : 'files'}
+            allSelected={allVisibleDocsSelected}
+            onSelectAll={() => toggleSelectAllDocs(true)}
+            onClear={() => setSelectedDocIds(new Set())}
+            onMove={permissions.canEditFiles ? () => setShowBulkMoveModal(true) : undefined}
+            moveLabel="Move to Folder"
+            isMoving={isBulkMoving}
+            onDelete={
+              permissions.canDeleteFiles ? () => setShowBulkDeleteDialog(true) : undefined
+            }
+            deleteLabel="Delete Selected"
+            isDeleting={isBulkDeleting}
+          />
 
           {/* Documents View */}
           {filteredDocs.length === 0 ? (
@@ -981,6 +1134,10 @@ export const FolderDetailPage: FC = () => {
                   columns={docColumns}
                   data={filteredDocs}
                   keyExtractor={(d) => d.id}
+                  selectable
+                  selectedRowIds={selectedDocsArray}
+                  onToggleRow={(id, checked) => toggleDocSelect(String(id), checked)}
+                  onToggleAll={toggleSelectAllDocs}
                   onRowClick={(doc) =>
                     navigate(
                       `/workspaces/${workspace?.id || folder.workspaceId}/folders/${folder.id}/files/${doc.id}`
@@ -1014,6 +1171,9 @@ export const FolderDetailPage: FC = () => {
                     author={doc.author}
                     updatedAt={doc.updatedAt}
                     tags={doc.tags}
+                    selectable
+                    isSelected={selectedDocIds.has(doc.id)}
+                    onSelect={(checked) => toggleDocSelect(doc.id, checked)}
                     onClick={() =>
                       navigate(
                         `/workspaces/${workspace?.id || folder.workspaceId}/folders/${folder.id}/files/${doc.id}`
@@ -1094,6 +1254,28 @@ export const FolderDetailPage: FC = () => {
         itemType="file"
       />
 
+      {/* Bulk Move Files Modal */}
+      <BulkMoveModal
+        open={showBulkMoveModal}
+        onClose={() => setShowBulkMoveModal(false)}
+        mode="files"
+        itemCount={selectedDocsArray.length}
+        currentWorkspaceId={workspace?.id || folder.workspaceId}
+        currentFolderId={folder.id}
+        isSubmitting={isBulkMoving}
+        onConfirm={handleBulkMoveDocs}
+      />
+
+      {/* Bulk Delete Files Confirmation Dialog */}
+      <DeleteConfirmationDialog
+        isOpen={showBulkDeleteDialog}
+        onClose={() => setShowBulkDeleteDialog(false)}
+        onConfirm={() => void handleBulkDeleteDocs()}
+        isLoading={isBulkDeleting}
+        itemName={`${selectedDocsArray.length} selected file${selectedDocsArray.length === 1 ? '' : 's'}`}
+        itemType="file"
+      />
+
       {/* Delete Folder Confirmation Dialog (Creator only) */}
       <DeleteConfirmationDialog
         isOpen={showDeleteFolderDialog}
@@ -1104,23 +1286,57 @@ export const FolderDetailPage: FC = () => {
         itemType="folder"
       />
 
-      {/* Edit Folder Dialog (Creator only) */}
+      {/* Upgraded Edit Folder Dialog (Creator only) */}
       <Dialog.Root open={showEditFolderModal} onOpenChange={setShowEditFolderModal}>
         <Dialog.Portal>
           <Dialog.Overlay />
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Edit Folder Settings</DialogTitle>
-              <DialogDescription>
-                Update folder name, description, or visibility settings.
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={handleSaveEditFolder} className="space-y-4">
+          <DialogContent className="max-w-xl p-0 overflow-hidden">
+            <div className="bg-gradient-to-r from-primary/12 via-accent/10 to-transparent border-b border-border/60 px-6 py-5">
+              <DialogHeader>
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-sm shrink-0">
+                    <Folder className="h-5 w-5" />
+                  </div>
+                  <div className="text-left">
+                    <DialogTitle>Edit Folder Settings</DialogTitle>
+                    <DialogDescription className="mb-0 mt-0.5">
+                      Update folder branding, cover banner, description, or visibility.
+                    </DialogDescription>
+                  </div>
+                </div>
+              </DialogHeader>
+            </div>
+            <form onSubmit={handleSaveEditFolder} className="p-6 space-y-4">
               {editFolderError && (
-                <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs font-medium text-destructive">
+                <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs font-medium text-destructive">
                   {editFolderError}
                 </div>
               )}
+
+              <EntityMediaPicker
+                entityType="folder"
+                previewTitle={editFolderName}
+                previewSubtitle={editFolderPrivate ? 'Private' : 'Shared'}
+                avatarPreviewUrl={folder.avatar || null}
+                bannerPreviewUrl={folder.coverImage || null}
+                onChangeAvatar={() => {}}
+                onChangeBanner={() => {}}
+                onImmediateAvatarUpload={async (croppedFile) => {
+                  await uploadFolderAvatar(croppedFile)
+                }}
+                onImmediateBannerUpload={async (croppedFile) => {
+                  await uploadFolderCover(croppedFile)
+                }}
+                onImmediateAvatarRemove={async () => {
+                  await handleRemoveFolderImage('avatar')
+                }}
+                onImmediateBannerRemove={async () => {
+                  await handleRemoveFolderImage('cover')
+                }}
+                isBusyAvatar={isUploadingFolderAvatar || isRemovingFolderAvatar}
+                isBusyBanner={isUploadingFolderCover || isRemovingFolderCover}
+              />
+
               <ThemeInput
                 label="Folder Name"
                 value={editFolderName}
@@ -1147,59 +1363,7 @@ export const FolderDetailPage: FC = () => {
                 />
               </div>
 
-              <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3">
-                <div className="text-xs font-semibold text-foreground">
-                  Folder Images (Cropped Dimensions)
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <ThemeButton
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    leftIcon={<Camera className="h-3.5 w-3.5" />}
-                    isLoading={isUploadingFolderAvatar}
-                    onClick={() => folderAvatarInputRef.current?.click()}
-                  >
-                    {folder.avatar ? 'Change Folder Image' : 'Upload Folder Image'}
-                  </ThemeButton>
-                  {folder.avatar && (
-                    <ThemeButton
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      isLoading={isRemovingFolderAvatar}
-                      onClick={() => void handleRemoveFolderImage('avatar')}
-                      className="text-destructive"
-                    >
-                      Remove Image
-                    </ThemeButton>
-                  )}
-                  <ThemeButton
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    leftIcon={<ImageIcon className="h-3.5 w-3.5" />}
-                    isLoading={isUploadingFolderCover}
-                    onClick={() => folderCoverInputRef.current?.click()}
-                  >
-                    {folder.coverImage ? 'Change Cover' : 'Upload Cover'}
-                  </ThemeButton>
-                  {folder.coverImage && (
-                    <ThemeButton
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      isLoading={isRemovingFolderCover}
-                      onClick={() => void handleRemoveFolderImage('cover')}
-                      className="text-destructive"
-                    >
-                      Remove Cover
-                    </ThemeButton>
-                  )}
-                </div>
-              </div>
-
-              <DialogFooter className="pt-2">
+              <DialogFooter className="pt-3 border-t border-border/60 gap-2">
                 <ThemeButton
                   type="button"
                   variant="outline"

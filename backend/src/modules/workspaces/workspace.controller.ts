@@ -51,6 +51,15 @@ export const WorkspaceController = {
     res.json(result)
   }),
 
+  bulkDelete: asyncHandler(async (req: Request, res: Response) => {
+    const { workspaceIds } = req.body as { workspaceIds: string[] }
+    const result = await WorkspaceService.bulkDeleteWorkspaces(
+      workspaceIds,
+      req.user?.id
+    )
+    res.json(result)
+  }),
+
   listMembers: asyncHandler(async (req: Request, res: Response) => {
     const workspaceId = String(req.params.workspaceId)
     const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)

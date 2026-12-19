@@ -41,6 +41,7 @@ import { useContentDetail } from '../hooks/useContentDetail'
 import { contentService } from '../services/contentService'
 import { DocumentAiInsightsPanel } from '../../ai/components/DocumentAiInsightsPanel'
 import { useDocumentAiAnalysis } from '../../ai/hooks/useDocumentAi'
+import { getMediaProcessingLabels } from '../../ai/utils/processingLabels'
 
 export const ContentDetailPage: FC = () => {
   const { workspaceId, folderId, fileId } = useParams<{
@@ -389,7 +390,7 @@ export const ContentDetailPage: FC = () => {
 
         {/* Right Details Column */}
         <div className="xl:col-span-4 space-y-4">
-          {/* Summary & Tags (gated until live OCR completes) */}
+          {/* Summary & Tags (gated until live processing completes) */}
           <div className="p-5 rounded-2xl border border-border bg-card space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
@@ -416,16 +417,20 @@ export const ContentDetailPage: FC = () => {
                   aiAnalysis?.status === 'pending'
               )
               if (isOcrRunning) {
+                const procLabels = getMediaProcessingLabels({
+                  fileCategory: file.fileCategory,
+                  extension: file.extension,
+                  mimeType: file.type,
+                  pipelineType: liveProgress?.pipelineType || aiAnalysis?.pipelineType,
+                })
                 const pct = liveProgress?.progress ?? 15
-                const msg =
-                  liveProgress?.message ||
-                  'Extracting text via OCR — summary will appear automatically once complete.'
+                const msg = liveProgress?.message || procLabels.defaultMessage
                 return (
                   <div className="p-3.5 rounded-xl border border-primary/25 bg-primary/5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 text-xs font-semibold text-foreground">
                       <span className="flex items-center gap-2">
                         <Spinner size="sm" />
-                        OCR Processing...
+                        {procLabels.progressLabel}
                       </span>
                       <span className="text-primary">{pct}%</span>
                     </div>
@@ -611,6 +616,9 @@ export const ContentDetailPage: FC = () => {
       <DocumentAiInsightsPanel
         fileId={file.id}
         folderId={folderId}
+        fileCategory={file.fileCategory}
+        extension={file.extension}
+        mimeType={file.type}
         canAnalyze={permissions.canEditFiles || permissions.canUploadFiles || permissions.canViewFiles}
       />
 

@@ -304,4 +304,117 @@ export const FileService = {
 
     return { success: true, permanent, id: existing.id }
   },
+
+  async bulkMove(
+    fileIds: string[],
+    targetFolderId: string,
+    actingUserId?: string,
+    actingUserName?: string
+  ): Promise<{
+    movedCount: number
+    skippedCount: number
+    movedIds: string[]
+    targetFolderId: string
+    targetWorkspaceId: string
+  }> {
+    const uniqueIds = Array.from(new Set(fileIds.filter(Boolean)))
+    const targetFolder = await verifyFolderFilePermission(
+      targetFolderId,
+      actingUserId,
+      'canUploadFiles',
+      'You do not have permission to move files into the target folder.'
+    )
+    if (!targetFolder) {
+      throw new HttpError(404, `Target folder not found: ${targetFolderId}`)
+    }
+
+    const movableIds: string[] = []
+    const sourceFolders = new Set<string>()
+    let skippedCount = 0
+
+    for (const fileId of uniqueIds) {
+      const existing = await FileModel.findById(fileId)
+      if (!existing || existing.deleted_at || existing.folder_id === targetFolderId) {
+        skippedCount++
+        continue
+      }
+      try {
+        await verifyFolderFilePermission(
+          existing.folder_id,
+          actingUserId,
+          'canEditFiles',
+          'No permission to move this file.'
+        )
+        movableIds.push(existing.id)
+        sourceFolders.add(existing.folder_id)
+      } catch {
+        skippedCount++
+      }
+    }
+
+    if (movableIds.length > 0) {
+      await FileModel.moveFilesToFolder(
+        movableIds,
+        targetFolderId,
+        targetFolder.workspace_id
+      )
+      await cache.delByPrefix('folders:')
+      await cache.delByPrefix('workspaces:')
+      await cache.delByPrefix('storage:')
+
+      await NotificationService.notifyFolderUsers(targetFolderId, {
+        actorUserId: actingUserId || null,
+        actorName: actingUserName || 'Teammate',
+        workspaceId: targetFolder.workspace_id,
+        folderId: targetFolderId,
+        entityType: 'file',
+        entityId: targetFolderId,
+        eventType: 'file.updated',
+        title: `Moved ${movableIds.length} file${movableIds.length === 1 ? '' : 's'}`,
+        message: `${actingUserName || 'A collaborator'} moved ${movableIds.length} file${movableIds.length === 1 ? '' : 's'} into "${targetFolder.name}".`,
+      }).catch(() => {})
+    }
+
+    return {
+      movedCount: movableIds.length,
+      skippedCount,
+      movedIds: movableIds,
+      targetFolderId,
+      targetWorkspaceId: targetFolder.workspace_id,
+    }
+  },
+
+  async bulkDelete(
+    fileIds: string[],
+    permanent: boolean,
+    actingUserId?: string,
+    actingUserName?: string
+  ): Promise<{
+    deletedCount: number
+    skippedCount: number
+    deletedIds: string[]
+    errors: string[]
+  }> {
+    const uniqueIds = Array.from(new Set(fileIds.filter(Boolean)))
+    const deletedIds: string[] = []
+    const errors: string[] = []
+
+    for (const fileId of uniqueIds) {
+      try {
+        await this.delete(fileId, permanent, actingUserId, actingUserName)
+        deletedIds.push(fileId)
+      } catch (err) {
+        errors.push(
+          `${fileId}: ${err instanceof Error ? err.message : 'Unable to delete file'}`
+        )
+      }
+    }
+
+    return {
+      deletedCount: deletedIds.length,
+      skippedCount: uniqueIds.length - deletedIds.length,
+      deletedIds,
+      errors,
+    }
+  },
 }

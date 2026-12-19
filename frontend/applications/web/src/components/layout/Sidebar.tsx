@@ -28,11 +28,12 @@ import {
   useWorkspaces,
 } from '../../features/workspace/hooks/useWorkspace'
 import { workspaceService } from '../../features/workspace/services/workspaceService'
+import { folderService } from '../../features/folders/services/folderService'
 import { useStorage } from '../../features/storage/hooks/useStorage'
 import { useTrash } from '../../features/trash/hooks/useTrash'
 import { queryKeys } from '../../config/queryKeys'
 import { WorkspaceEmblem } from '../../features/workspace/components/WorkspaceEmblem'
-import { WorkspaceMediaPickerFields } from '../../features/workspace/components/WorkspaceMediaPickerFields'
+import { EntityMediaPicker } from '../../features/workspace/components/WorkspaceMediaPickerFields'
 import type { WorkspaceFolder } from '../../types/models'
 import {
   Layers,
@@ -231,6 +232,10 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
   const [newFolderName, setNewFolderName] = useState('')
   const [newFolderDescription, setNewFolderDescription] = useState('')
   const [newFolderPrivate, setNewFolderPrivate] = useState(false)
+  const [croppedFolderAvatarFile, setCroppedFolderAvatarFile] = useState<File | null>(null)
+  const [croppedFolderAvatarPreview, setCroppedFolderAvatarPreview] = useState<string | null>(null)
+  const [croppedFolderBannerFile, setCroppedFolderBannerFile] = useState<File | null>(null)
+  const [croppedFolderBannerPreview, setCroppedFolderBannerPreview] = useState<string | null>(null)
   const [isCreatingFolder, setIsCreatingFolder] = useState(false)
 
   useEffect(() => {
@@ -316,15 +321,31 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
         description: newFolderDescription.trim(),
         isPrivate: newFolderPrivate,
       })
+      if (croppedFolderAvatarFile || croppedFolderBannerFile) {
+        await Promise.all([
+          croppedFolderAvatarFile
+            ? folderService.uploadFolderAvatar(created.id, croppedFolderAvatarFile)
+            : Promise.resolve(),
+          croppedFolderBannerFile
+            ? folderService.uploadFolderCover(created.id, croppedFolderBannerFile)
+            : Promise.resolve(),
+        ])
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
       await queryClient.invalidateQueries({
         queryKey: queryKeys.folders.byWorkspaceAll(newFolderWsId),
       })
+      if (croppedFolderAvatarPreview) URL.revokeObjectURL(croppedFolderAvatarPreview)
+      if (croppedFolderBannerPreview) URL.revokeObjectURL(croppedFolderBannerPreview)
       const targetWs = newFolderWsId
       setNewFolderWsId(null)
       setNewFolderName('')
       setNewFolderDescription('')
       setNewFolderPrivate(false)
+      setCroppedFolderAvatarFile(null)
+      setCroppedFolderAvatarPreview(null)
+      setCroppedFolderBannerFile(null)
+      setCroppedFolderBannerPreview(null)
       navigate(`/workspaces/${targetWs}/folders/${created.id}`)
       if (onCloseMobile) onCloseMobile()
     } finally {
@@ -661,21 +682,45 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
         userEmail={user?.email}
       />
 
-      {/* Create Workspace Dialog */}
+      {/* Upgraded Create Workspace Dialog */}
       <Dialog.Root
         open={showNewWorkspaceModal}
         onOpenChange={setShowNewWorkspaceModal}
       >
         <Dialog.Portal>
           <Dialog.Overlay />
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Create Workspace</DialogTitle>
-              <DialogDescription>
-                Create a new workspace with its own folders and collaborators.
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={handleCreateWorkspaceSubmit} className="space-y-4">
+          <DialogContent className="max-w-xl p-0 overflow-hidden">
+            <div className="bg-gradient-to-r from-primary/12 via-accent/10 to-transparent border-b border-border/60 px-6 py-5">
+              <DialogHeader>
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-sm shrink-0">
+                    <Layers className="h-5 w-5" />
+                  </div>
+                  <div className="text-left">
+                    <DialogTitle>Create Workspace</DialogTitle>
+                    <DialogDescription className="mb-0 mt-0.5">
+                      Customize branding and launch a new collaborative workspace.
+                    </DialogDescription>
+                  </div>
+                </div>
+              </DialogHeader>
+            </div>
+            <form onSubmit={handleCreateWorkspaceSubmit} className="p-6 space-y-4">
+              <EntityMediaPicker
+                entityType="workspace"
+                previewTitle={newWsName}
+                previewSubtitle="Pro Tenant"
+                avatarPreviewUrl={croppedWsAvatarPreview}
+                bannerPreviewUrl={croppedWsBannerPreview}
+                onChangeAvatar={(file, preview) => {
+                  setCroppedWsAvatarFile(file)
+                  setCroppedWsAvatarPreview(preview)
+                }}
+                onChangeBanner={(file, preview) => {
+                  setCroppedWsBannerFile(file)
+                  setCroppedWsBannerPreview(preview)
+                }}
+              />
               <ThemeInput
                 label="Workspace Name"
                 placeholder="e.g. Engineering Docs"
@@ -689,19 +734,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
                 value={newWsDescription}
                 onChange={(e) => setNewWsDescription(e.target.value)}
               />
-              <WorkspaceMediaPickerFields
-                avatarPreviewUrl={croppedWsAvatarPreview}
-                bannerPreviewUrl={croppedWsBannerPreview}
-                onChangeAvatar={(file, preview) => {
-                  setCroppedWsAvatarFile(file)
-                  setCroppedWsAvatarPreview(preview)
-                }}
-                onChangeBanner={(file, preview) => {
-                  setCroppedWsBannerFile(file)
-                  setCroppedWsBannerPreview(preview)
-                }}
-              />
-              <DialogFooter>
+              <DialogFooter className="pt-3 border-t border-border/60 gap-2">
                 <ThemeButton
                   type="button"
                   variant="outline"
@@ -715,8 +748,10 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
                   variant="primary"
                   size="sm"
                   isLoading={isCreatingWorkspace || isUploadingNewWsMedia}
+                  loadingText="Creating..."
+                  leftIcon={<Plus className="h-4 w-4" />}
                 >
-                  Create
+                  Create Workspace
                 </ThemeButton>
               </DialogFooter>
             </form>
@@ -724,7 +759,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
         </Dialog.Portal>
       </Dialog.Root>
 
-      {/* Create Folder Dialog */}
+      {/* Upgraded Create Folder Dialog */}
       <Dialog.Root
         open={Boolean(newFolderWsId)}
         onOpenChange={(open) => {
@@ -733,14 +768,38 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
       >
         <Dialog.Portal>
           <Dialog.Overlay />
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Create Folder</DialogTitle>
-              <DialogDescription>
-                Add a new folder inside this workspace.
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={handleCreateFolderSubmit} className="space-y-4">
+          <DialogContent className="max-w-xl p-0 overflow-hidden">
+            <div className="bg-gradient-to-r from-primary/12 via-accent/10 to-transparent border-b border-border/60 px-6 py-5">
+              <DialogHeader>
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-sm shrink-0">
+                    <Folder className="h-5 w-5" />
+                  </div>
+                  <div className="text-left">
+                    <DialogTitle>Create Folder</DialogTitle>
+                    <DialogDescription className="mb-0 mt-0.5">
+                      Add a branded folder with custom icon, cover, and privacy settings.
+                    </DialogDescription>
+                  </div>
+                </div>
+              </DialogHeader>
+            </div>
+            <form onSubmit={handleCreateFolderSubmit} className="p-6 space-y-4">
+              <EntityMediaPicker
+                entityType="folder"
+                previewTitle={newFolderName}
+                previewSubtitle={newFolderPrivate ? 'Private' : 'Shared'}
+                avatarPreviewUrl={croppedFolderAvatarPreview}
+                bannerPreviewUrl={croppedFolderBannerPreview}
+                onChangeAvatar={(file, preview) => {
+                  setCroppedFolderAvatarFile(file)
+                  setCroppedFolderAvatarPreview(preview)
+                }}
+                onChangeBanner={(file, preview) => {
+                  setCroppedFolderBannerFile(file)
+                  setCroppedFolderBannerPreview(preview)
+                }}
+              />
               <ThemeInput
                 label="Folder Name"
                 placeholder="e.g. Design Assets"
@@ -768,7 +827,7 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
                   onCheckedChange={setNewFolderPrivate}
                 />
               </div>
-              <DialogFooter>
+              <DialogFooter className="pt-3 border-t border-border/60 gap-2">
                 <ThemeButton
                   type="button"
                   variant="outline"
@@ -782,6 +841,8 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
                   variant="primary"
                   size="sm"
                   isLoading={isCreatingFolder}
+                  loadingText="Creating..."
+                  leftIcon={<Plus className="h-4 w-4" />}
                 >
                   Create Folder
                 </ThemeButton>

@@ -1,9 +1,11 @@
-import { useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FC, type FormEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Camera,
+  CheckCircle2,
   Folder,
+  FolderInput,
   Image as ImageIcon,
   Plus,
   Search,
@@ -17,9 +19,11 @@ import {
   AlertTriangle,
   Trash2,
   Users,
-  X,
 } from 'lucide-react'
 import {
+  ActionMenuPopover,
+  Checkbox,
+  DeleteConfirmationDialog,
   ThemeButton,
   ThemeInput,
   DataTable,
@@ -30,6 +34,8 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  SelectAllControl,
+  SelectionActionBar,
   Switch,
   Spinner,
   LoadMorePagination,
@@ -38,9 +44,11 @@ import {
   type TableColumn,
 } from '@packages/library'
 import { queryKeys } from '../../../config/queryKeys'
+import { BulkMoveModal } from '../../../components/common/BulkMoveModal'
 import { useAuthStore } from '../../../store/useAuthStore'
 import { folderService } from '../../folders/services/folderService'
 import { WorkspaceEmblem } from '../components/WorkspaceEmblem'
+import { EntityMediaPicker } from '../components/WorkspaceMediaPickerFields'
 import { useInfiniteWorkspaceFolders, useWorkspace } from '../hooks/useWorkspace'
 import { formatBytes, type WorkspaceFolder } from '../../../types/models'
 
@@ -67,10 +75,21 @@ export const WorkspacePage: FC = () => {
 
   const wsAvatarInputRef = useRef<HTMLInputElement | null>(null)
   const wsCoverInputRef = useRef<HTMLInputElement | null>(null)
-  const newFolderImgInputRef = useRef<HTMLInputElement | null>(null)
 
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   const [filterQuery, setFilterQuery] = useState('')
+  const [selectedFolderIds, setSelectedFolderIds] = useState<Set<string>>(new Set())
+  const [showBulkMoveModal, setShowBulkMoveModal] = useState(false)
+  const [singleMoveFolderId, setSingleMoveFolderId] = useState<string | null>(null)
+  const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false)
+  const [singleDeleteFolder, setSingleDeleteFolder] = useState<WorkspaceFolder | null>(null)
+  const [isBulkMoving, setIsBulkMoving] = useState(false)
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false)
+  const [statusMessage, setStatusMessage] = useState<{
+    type: 'success' | 'error'
+    text: string
+  } | null>(null)
+
   const [showNewFolderModal, setShowNewFolderModal] = useState(false)
   const [folderName, setFolderName] = useState('')
   const [folderDescription, setFolderDescription] = useState('')
@@ -78,16 +97,25 @@ export const WorkspacePage: FC = () => {
   const [modalError, setModalError] = useState<string | null>(null)
 
   const [cropTarget, setCropTarget] = useState<{
-    mode: 'workspace-avatar' | 'workspace-cover' | 'new-folder-avatar'
+    mode: 'workspace-avatar' | 'workspace-cover'
     file: File
   } | null>(null)
   const [croppedFolderFile, setCroppedFolderFile] = useState<File | null>(null)
   const [croppedFolderPreviewUrl, setCroppedFolderPreviewUrl] = useState<string | null>(null)
+  const [croppedFolderBannerFile, setCroppedFolderBannerFile] = useState<File | null>(null)
+  const [croppedFolderBannerPreviewUrl, setCroppedFolderBannerPreviewUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    setSelectedFolderIds(new Set())
+  }, [workspaceId])
 
   const clearPendingFolderImage = () => {
     if (croppedFolderPreviewUrl) URL.revokeObjectURL(croppedFolderPreviewUrl)
+    if (croppedFolderBannerPreviewUrl) URL.revokeObjectURL(croppedFolderBannerPreviewUrl)
     setCroppedFolderFile(null)
     setCroppedFolderPreviewUrl(null)
+    setCroppedFolderBannerFile(null)
+    setCroppedFolderBannerPreviewUrl(null)
   }
 
   const {
@@ -101,6 +129,83 @@ export const WorkspacePage: FC = () => {
     limit: 9,
     search: filterQuery.trim() || undefined,
   })
+
+  const selectedFoldersArray = useMemo(
+    () => Array.from(selectedFolderIds),
+    [selectedFolderIds]
+  )
+  const allVisibleFoldersSelected =
+    folders.length > 0 && folders.every((f) => selectedFolderIds.has(f.id))
+
+  const toggleFolderSelect = (folderId: string, checked: boolean) => {
+    setSelectedFolderIds((prev) => {
+      const next = new Set(prev)
+      if (checked) next.add(folderId)
+      else next.delete(folderId)
+      return next
+    })
+  }
+
+  const toggleAllVisibleFolders = (checked: boolean) => {
+    setSelectedFolderIds((prev) => {
+      const next = new Set(prev)
+      if (checked) folders.forEach((f) => next.add(f.id))
+      else folders.forEach((f) => next.delete(f.id))
+      return next
+    })
+  }
+
+  const handleMoveFolders = async (
+    idsToMove: string[],
+    targetWorkspaceId: string
+  ) => {
+    if (idsToMove.length === 0) return
+    setIsBulkMoving(true)
+    try {
+      const res = await folderService.bulkMoveFolders(idsToMove, targetWorkspaceId)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.folders.all() })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+      setSelectedFolderIds(new Set())
+      setStatusMessage({
+        type: res.movedCount > 0 ? 'success' : 'error',
+        text:
+          res.skippedCount > 0
+            ? `Moved ${res.movedCount} folder${res.movedCount === 1 ? '' : 's'} (${res.skippedCount} skipped — creator permission required).`
+            : `Moved ${res.movedCount} folder${res.movedCount === 1 ? '' : 's'} successfully.`,
+      })
+    } finally {
+      setIsBulkMoving(false)
+    }
+  }
+
+  const handleDeleteFolders = async (idsToDelete: string[]) => {
+    if (idsToDelete.length === 0) return
+    setIsBulkDeleting(true)
+    try {
+      const res = await folderService.bulkDeleteFolders(idsToDelete)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.folders.all() })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.storage.all() })
+      setSelectedFolderIds(new Set())
+      setShowBulkDeleteDialog(false)
+      setSingleDeleteFolder(null)
+      setStatusMessage({
+        type: res.deletedCount > 0 ? 'success' : 'error',
+        text:
+          res.skippedCount > 0
+            ? `Deleted ${res.deletedCount} folder${res.deletedCount === 1 ? '' : 's'} (${res.skippedCount} skipped — creator permission required).`
+            : `Deleted ${res.deletedCount} folder${res.deletedCount === 1 ? '' : 's'}.`,
+      })
+    } catch (err: unknown) {
+      setStatusMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to delete folder(s).',
+      })
+    } finally {
+      setIsBulkDeleting(false)
+    }
+  }
 
   if (isLoading && !workspace) {
     return (
@@ -135,7 +240,7 @@ export const WorkspacePage: FC = () => {
     workspace.currentUserRole === 'admin'
 
   const handleImagePicked =
-    (mode: 'workspace-avatar' | 'workspace-cover' | 'new-folder-avatar') =>
+    (mode: 'workspace-avatar' | 'workspace-cover') =>
     (e: ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0]
       e.target.value = ''
@@ -155,8 +260,15 @@ export const WorkspacePage: FC = () => {
         description: folderDescription.trim(),
         isPrivate: folderPrivate,
       })
-      if (croppedFolderFile) {
-        await folderService.uploadFolderAvatar(created.id, croppedFolderFile)
+      if (croppedFolderFile || croppedFolderBannerFile) {
+        await Promise.all([
+          croppedFolderFile
+            ? folderService.uploadFolderAvatar(created.id, croppedFolderFile)
+            : Promise.resolve(),
+          croppedFolderBannerFile
+            ? folderService.uploadFolderCover(created.id, croppedFolderBannerFile)
+            : Promise.resolve(),
+        ])
         await queryClient.invalidateQueries({ queryKey: queryKeys.folders.all() })
       }
       setShowNewFolderModal(false)
@@ -168,6 +280,35 @@ export const WorkspacePage: FC = () => {
     } catch (err: unknown) {
       setModalError(err instanceof Error ? err.message : 'Failed to create folder.')
     }
+  }
+
+  const buildFolderActions = (folder: WorkspaceFolder) => {
+    const isCreator =
+      folder.creator?.id === user?.id || folder.currentUserRole === 'creator'
+    return [
+      {
+        id: 'open',
+        label: 'Open Folder',
+        icon: <Folder className="h-3.5 w-3.5" />,
+        onClick: () => navigate(`/workspaces/${workspace.id}/folders/${folder.id}`),
+      },
+      {
+        id: 'move',
+        label: 'Move to Workspace',
+        icon: <FolderInput className="h-3.5 w-3.5" />,
+        hidden: !isCreator,
+        onClick: () => setSingleMoveFolderId(folder.id),
+      },
+      {
+        id: 'delete',
+        label: 'Delete Folder',
+        icon: <Trash2 className="h-3.5 w-3.5" />,
+        destructive: true,
+        separatorBefore: true,
+        hidden: !isCreator,
+        onClick: () => setSingleDeleteFolder(folder),
+      },
+    ]
   }
 
   const folderColumns: TableColumn<WorkspaceFolder>[] = [
@@ -240,10 +381,17 @@ export const WorkspacePage: FC = () => {
       id: 'actions',
       header: 'Action',
       align: 'right',
-      cell: () => (
-        <span className="inline-flex items-center gap-1 font-semibold text-primary text-xs hover:underline">
-          Open <ArrowRight className="h-3 w-3" />
-        </span>
+      cell: (folder) => (
+        <div className="flex items-center justify-end gap-2">
+          <span className="hidden sm:inline-flex items-center gap-1 font-semibold text-primary text-xs hover:underline">
+            Open <ArrowRight className="h-3 w-3" />
+          </span>
+          <ActionMenuPopover
+            items={buildFolderActions(folder)}
+            size="sm"
+            ariaLabel={`Actions for ${folder.name}`}
+          />
+        </div>
       ),
     },
   ]
@@ -443,8 +591,8 @@ export const WorkspacePage: FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="relative w-full sm:w-64">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 sm:flex-none sm:w-64">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <input
                 type="text"
@@ -454,9 +602,51 @@ export const WorkspacePage: FC = () => {
                 className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
+            <SelectAllControl
+              totalCount={folders.length}
+              selectedCount={selectedFoldersArray.length}
+              onToggleAll={toggleAllVisibleFolders}
+            />
             <ViewToggle view={viewMode} onChange={setViewMode} />
           </div>
         </div>
+
+        {statusMessage && (
+          <div
+            className={`p-3 rounded-xl border flex items-center justify-between text-xs font-medium ${
+              statusMessage.type === 'success'
+                ? 'bg-primary/10 text-primary border-primary/30'
+                : 'bg-destructive/10 text-destructive border-destructive/30'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {statusMessage.text}
+            </span>
+            <button
+              type="button"
+              onClick={() => setStatusMessage(null)}
+              className="hover:underline font-bold ml-4"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <SelectionActionBar
+          selectedCount={selectedFoldersArray.length}
+          totalCount={folders.length}
+          itemLabel={selectedFoldersArray.length === 1 ? 'folder' : 'folders'}
+          allSelected={allVisibleFoldersSelected}
+          onSelectAll={() => toggleAllVisibleFolders(true)}
+          onClear={() => setSelectedFolderIds(new Set())}
+          onMove={() => setShowBulkMoveModal(true)}
+          moveLabel="Move to Workspace"
+          isMoving={isBulkMoving}
+          onDelete={() => setShowBulkDeleteDialog(true)}
+          deleteLabel="Delete Selected"
+          isDeleting={isBulkDeleting}
+        />
 
         {isFoldersLoading ? (
           <div className="flex items-center justify-center py-12">
@@ -476,6 +666,10 @@ export const WorkspacePage: FC = () => {
               columns={folderColumns}
               data={folders}
               keyExtractor={(f) => f.id}
+              selectable
+              selectedRowIds={selectedFoldersArray}
+              onToggleRow={(id, checked) => toggleFolderSelect(String(id), checked)}
+              onToggleAll={toggleAllVisibleFolders}
               onRowClick={(folder) =>
                 navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)
               }
@@ -483,65 +677,94 @@ export const WorkspacePage: FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {folders.map((folder) => (
-              <div
-                key={folder.id}
-                onClick={() =>
-                  navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)
-                }
-                className="group p-5 rounded-xl border border-border bg-card hover:border-primary/50 hover:bg-muted/40 transition-all cursor-pointer flex flex-col justify-between shadow-xs"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="h-9 w-9 rounded-lg overflow-hidden bg-muted/60 border border-border/60 text-muted-foreground flex items-center justify-center group-hover:scale-105 transition-transform group-hover:text-foreground">
-                      {folder.avatar ? (
-                        <img
-                          src={folder.avatar}
-                          alt={folder.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : folder.isPrivate ? (
-                        <Lock className="h-4 w-4" />
-                      ) : (
-                        <Folder className="h-4 w-4" />
-                      )}
+            {folders.map((folder) => {
+              const isSelected = selectedFolderIds.has(folder.id)
+              return (
+                <div
+                  key={folder.id}
+                  onClick={() =>
+                    navigate(`/workspaces/${workspace.id}/folders/${folder.id}`)
+                  }
+                  className={`group rounded-2xl border bg-card overflow-hidden hover:shadow-md transition-all cursor-pointer flex flex-col justify-between shadow-xs ${
+                    isSelected
+                      ? 'border-primary ring-2 ring-primary/60'
+                      : 'border-border hover:border-primary/50'
+                  }`}
+                >
+                  <div className="p-5 flex flex-col justify-between flex-1">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center justify-center shrink-0"
+                          >
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={(checked) =>
+                                toggleFolderSelect(folder.id, checked === true)
+                              }
+                              aria-label={`Select ${folder.name}`}
+                            />
+                          </div>
+                          <div className="h-9 w-9 rounded-xl overflow-hidden bg-muted/60 border border-border/60 text-muted-foreground flex items-center justify-center group-hover:scale-105 transition-transform group-hover:text-foreground shrink-0">
+                            {folder.avatar ? (
+                              <img
+                                src={folder.avatar}
+                                alt={folder.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : folder.isPrivate ? (
+                              <Lock className="h-4 w-4" />
+                            ) : (
+                              <Folder className="h-4 w-4 text-primary" />
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {folder.isPrivate && (
+                            <span className="text-[10px] font-medium text-muted-foreground bg-muted border border-border/60 px-2 py-0.5 rounded-full">
+                              Private
+                            </span>
+                          )}
+                          <span className="text-[11px] font-medium text-muted-foreground bg-muted/60 px-2 py-0.5 rounded-full">
+                            {folder.filesCount} files
+                          </span>
+                          <ActionMenuPopover
+                            items={buildFolderActions(folder)}
+                            size="sm"
+                            ariaLabel={`Actions for ${folder.name}`}
+                          />
+                        </div>
+                      </div>
+
+                      <h3 className="font-bold text-sm text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
+                        {folder.name}
+                      </h3>
+                      <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2">
+                        {folder.description || 'Knowledge repository files and collaborator permissions.'}
+                      </p>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      {folder.isPrivate && (
-                        <span className="text-[10px] font-medium text-muted-foreground bg-muted border border-border/60 px-2 py-0.5 rounded-full">
-                          Private
+
+                    <div className="mt-4 pt-3 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
+                      <div className="flex items-center gap-3">
+                        <span className="inline-flex items-center gap-1 text-[11px]">
+                          <Users className="h-3 w-3" /> {folder.membersCount}
                         </span>
-                      )}
-                      <span className="text-[11px] font-medium text-muted-foreground bg-muted/60 px-2 py-0.5 rounded-full">
-                        {folder.filesCount} files
+                        <span className="inline-flex items-center gap-1 text-[11px]">
+                          <Clock className="h-3 w-3" />{' '}
+                          {new Date(folder.updatedAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center gap-1 font-semibold text-primary group-hover:translate-x-0.5 transition-transform">
+                        Open <ArrowRight className="h-3 w-3" />
                       </span>
                     </div>
                   </div>
-
-                  <h3 className="font-bold text-sm text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
-                    {folder.name}
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2">
-                    {folder.description || 'Knowledge repository files and collaborator permissions.'}
-                  </p>
                 </div>
-
-                <div className="mt-4 pt-3 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
-                  <div className="flex items-center gap-3">
-                    <span className="inline-flex items-center gap-1 text-[11px]">
-                      <Users className="h-3 w-3" /> {folder.membersCount}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px]">
-                      <Clock className="h-3 w-3" />{' '}
-                      {new Date(folder.updatedAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <span className="inline-flex items-center gap-1 font-medium text-foreground group-hover:translate-x-0.5 transition-transform">
-                    Open <ArrowRight className="h-3 w-3" />
-                  </span>
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
 
@@ -555,23 +778,87 @@ export const WorkspacePage: FC = () => {
         />
       </div>
 
-      {/* New Folder Dialog */}
+      {/* Bulk / Single Move Folder Modal */}
+      <BulkMoveModal
+        open={showBulkMoveModal || Boolean(singleMoveFolderId)}
+        onClose={() => {
+          setShowBulkMoveModal(false)
+          setSingleMoveFolderId(null)
+        }}
+        mode="folders"
+        itemCount={singleMoveFolderId ? 1 : selectedFoldersArray.length}
+        currentWorkspaceId={workspace.id}
+        isSubmitting={isBulkMoving}
+        onConfirm={(target) =>
+          handleMoveFolders(
+            singleMoveFolderId ? [singleMoveFolderId] : selectedFoldersArray,
+            target.targetWorkspaceId
+          )
+        }
+      />
+
+      {/* Bulk / Single Delete Folder Dialog */}
+      <DeleteConfirmationDialog
+        isOpen={showBulkDeleteDialog || Boolean(singleDeleteFolder)}
+        onClose={() => {
+          setShowBulkDeleteDialog(false)
+          setSingleDeleteFolder(null)
+        }}
+        onConfirm={() =>
+          void handleDeleteFolders(
+            singleDeleteFolder ? [singleDeleteFolder.id] : selectedFoldersArray
+          )
+        }
+        isLoading={isBulkDeleting}
+        itemName={
+          singleDeleteFolder
+            ? singleDeleteFolder.name
+            : `${selectedFoldersArray.length} selected folder${selectedFoldersArray.length === 1 ? '' : 's'}`
+        }
+        itemType="folder"
+      />
+
+      {/* Upgraded New Folder Dialog */}
       <Dialog.Root open={showNewFolderModal} onOpenChange={setShowNewFolderModal}>
         <Dialog.Portal>
           <Dialog.Overlay />
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Create New Folder</DialogTitle>
-              <DialogDescription>
-                Add a new folder inside {workspace.name} to organize files and team roles.
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={handleCreateFolder} className="space-y-4">
+          <DialogContent className="max-w-xl p-0 overflow-hidden">
+            <div className="bg-gradient-to-r from-primary/12 via-accent/10 to-transparent border-b border-border/60 px-6 py-5">
+              <DialogHeader>
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-sm shrink-0">
+                    <Folder className="h-5 w-5" />
+                  </div>
+                  <div className="text-left">
+                    <DialogTitle>Create New Folder</DialogTitle>
+                    <DialogDescription className="mb-0 mt-0.5">
+                      Add a branded folder inside {workspace.name} to organize files and team roles.
+                    </DialogDescription>
+                  </div>
+                </div>
+              </DialogHeader>
+            </div>
+            <form onSubmit={handleCreateFolder} className="p-6 space-y-4">
               {modalError && (
-                <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs font-medium text-destructive">
+                <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs font-medium text-destructive">
                   {modalError}
                 </div>
               )}
+              <EntityMediaPicker
+                entityType="folder"
+                previewTitle={folderName}
+                previewSubtitle={folderPrivate ? 'Private' : 'Shared'}
+                avatarPreviewUrl={croppedFolderPreviewUrl}
+                bannerPreviewUrl={croppedFolderBannerPreviewUrl}
+                onChangeAvatar={(file, preview) => {
+                  setCroppedFolderFile(file)
+                  setCroppedFolderPreviewUrl(preview)
+                }}
+                onChangeBanner={(file, preview) => {
+                  setCroppedFolderBannerFile(file)
+                  setCroppedFolderBannerPreviewUrl(preview)
+                }}
+              />
               <ThemeInput
                 label="Folder Name"
                 placeholder="e.g. Product Specs"
@@ -585,57 +872,6 @@ export const WorkspacePage: FC = () => {
                 value={folderDescription}
                 onChange={(e) => setFolderDescription(e.target.value)}
               />
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-10 w-10 rounded-xl border border-border bg-card overflow-hidden flex items-center justify-center shrink-0">
-                    {croppedFolderPreviewUrl ? (
-                      <img
-                        src={croppedFolderPreviewUrl}
-                        alt="Folder preview"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <Folder className="h-4 w-4 text-muted-foreground" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-foreground">
-                      Folder Image (Optional)
-                    </div>
-                    <div className="text-[11px] text-muted-foreground truncate">
-                      Cropped to 512×512 before upload
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <input
-                    ref={newFolderImgInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleImagePicked('new-folder-avatar')}
-                  />
-                  {croppedFolderPreviewUrl && (
-                    <button
-                      type="button"
-                      onClick={clearPendingFolderImage}
-                      aria-label="Clear folder image"
-                      className="h-8 w-8 rounded-lg border border-border text-muted-foreground hover:text-destructive flex items-center justify-center"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                  <ThemeButton
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    leftIcon={<Camera className="h-3.5 w-3.5" />}
-                    onClick={() => newFolderImgInputRef.current?.click()}
-                  >
-                    {croppedFolderPreviewUrl ? 'Change' : 'Choose'}
-                  </ThemeButton>
-                </div>
-              </div>
               <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 p-3">
                 <div>
                   <div className="text-xs font-semibold text-foreground">Private Folder</div>
@@ -645,7 +881,7 @@ export const WorkspacePage: FC = () => {
                 </div>
                 <Switch checked={folderPrivate} onCheckedChange={setFolderPrivate} />
               </div>
-              <DialogFooter className="pt-2">
+              <DialogFooter className="pt-3 border-t border-border/60 gap-2">
                 <ThemeButton
                   type="button"
                   variant="outline"
@@ -660,6 +896,7 @@ export const WorkspacePage: FC = () => {
                   size="sm"
                   isLoading={isCreatingFolder}
                   loadingText="Creating..."
+                  leftIcon={<Plus className="h-4 w-4" />}
                 >
                   Create Folder
                 </ThemeButton>
@@ -675,9 +912,7 @@ export const WorkspacePage: FC = () => {
         title={
           cropTarget?.mode === 'workspace-avatar'
             ? 'Crop Workspace Image'
-            : cropTarget?.mode === 'workspace-cover'
-              ? 'Crop Workspace Banner'
-              : 'Crop Folder Image'
+            : 'Crop Workspace Banner'
         }
         description={
           cropTarget?.mode === 'workspace-cover'
@@ -691,25 +926,17 @@ export const WorkspacePage: FC = () => {
         isSubmitting={
           cropTarget?.mode === 'workspace-avatar'
             ? isUploadingAvatar
-            : cropTarget?.mode === 'workspace-cover'
-              ? isUploadingCover
-              : false
+            : isUploadingCover
         }
         onCancel={() => setCropTarget(null)}
         onCropComplete={async (croppedFile) => {
           if (!cropTarget) return
           if (cropTarget.mode === 'workspace-avatar') {
             await uploadWorkspaceAvatar(croppedFile)
-            setCropTarget(null)
-          } else if (cropTarget.mode === 'workspace-cover') {
-            await uploadWorkspaceCover(croppedFile)
-            setCropTarget(null)
           } else {
-            clearPendingFolderImage()
-            setCroppedFolderFile(croppedFile)
-            setCroppedFolderPreviewUrl(URL.createObjectURL(croppedFile))
-            setCropTarget(null)
+            await uploadWorkspaceCover(croppedFile)
           }
+          setCropTarget(null)
         }}
       />
     </div>

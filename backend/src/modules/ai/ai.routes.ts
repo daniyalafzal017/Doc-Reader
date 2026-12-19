@@ -55,11 +55,3 @@ aiRouter.delete(
   requireAuth,
   AiController.deleteChatSession
 )
-aiRouter.get(
-  '/generated-images/:workspaceId/:folderId/:fileName',
-  AiController.getGeneratedImage
-)
-aiRouter.get(
-  '/video-frames/:workspaceId/:folderId/:documentId/:fileName',
-  AiController.getVideoFrame
-)

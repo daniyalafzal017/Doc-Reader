@@ -5,6 +5,7 @@ import { WorkspaceController } from './workspace.controller.js'
 import { validate } from '../../middlewares/validate.middleware.js'
 import {
   addWorkspaceMemberBodySchema,
+  bulkDeleteWorkspacesBodySchema,
   createWorkspaceBodySchema,
   updateWorkspaceBodySchema,
   updateWorkspaceMemberBodySchema,
@@ -17,6 +18,11 @@ workspacesRouter.post(
   '/',
   validate({ body: createWorkspaceBodySchema }),
   WorkspaceController.create
+)
+workspacesRouter.post(
+  '/bulk-delete',
+  validate({ body: bulkDeleteWorkspacesBodySchema }),
+  WorkspaceController.bulkDelete
 )
 workspacesRouter.get('/:workspaceId', WorkspaceController.getById)
 workspacesRouter.put(

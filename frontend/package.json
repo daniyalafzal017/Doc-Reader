@@ -5,7 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @applications/web dev",
+    "dev:staging": "pnpm --filter @applications/web dev:staging",
     "build": "pnpm --filter @applications/web build",
+    "build:dev": "pnpm --filter @applications/web build:dev",
+    "build:staging": "pnpm --filter @applications/web build:staging",
+    "build:prod": "pnpm --filter @applications/web build:prod",
     "preview": "pnpm --filter @applications/web preview",
     "typecheck": "tsc -b"
   },

@@ -342,7 +342,6 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
         documentIds: effectiveDocIds.length > 0 ? effectiveDocIds : undefined,
         userIds: effectiveUserIds.length > 0 ? effectiveUserIds : undefined,
         provider: modelChoice === 'auto' ? undefined : modelChoice,
-        responseMode: modelChoice === 'pollinations' ? 'image' : 'auto',
         history: turns.slice(-6).map((t) => ({ role: t.role, content: t.content })),
       })
 
@@ -356,7 +355,6 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
           id: res.assistantMessageId || `opt-a-${Date.now()}`,
           role: 'assistant',
           content: res.answer,
-          images: res.images,
           citations: res.citations,
         },
       ])
@@ -468,7 +466,6 @@ export const FolderAiAssistant: FC<FolderAiAssistantProps> = ({
           isMessagesLoading={isMessagesLoading}
           hasActiveSession={Boolean(activeSessionId)}
           isPending={ragMutation.isPending}
-          isImageMode={modelChoice === 'pollinations'}
           onOpenCitation={(cite: MarkdownCitation) => {
             setIsFullscreen(false)
             const ws = cite.workspaceId || workspaceId

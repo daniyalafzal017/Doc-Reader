@@ -50,7 +50,6 @@ export interface FrameInsight {
   timestampSec: number
   description: string
   detectedText?: string
-  frameStorageKey?: string
 }
 
 export interface ExtractedTable {
@@ -146,20 +145,6 @@ export interface PipelineExtractionResult {
   metadata: Record<string, unknown>
 }
 
-export interface AiChatImageItem {
-  id: string
-  url: string
-  caption: string
-  prompt?: string
-  kind: 'generated' | 'storage' | 'video_frame' | 'user'
-  provider?: string
-  model?: string
-  documentId?: string
-  timestampSec?: number
-  width?: number
-  height?: number
-}
-
 export interface RagQueryInput {
   question: string
   sessionId?: string
@@ -171,7 +156,6 @@ export interface RagQueryInput {
   workspaceId?: string
   topK?: number
   provider?: AiProviderId
-  responseMode?: 'auto' | 'text' | 'image'
   history?: Array<{ role: 'user' | 'assistant'; content: string }>
 }
 
@@ -194,7 +178,6 @@ export interface AiChatMessageDto {
   content: string
   attachedFiles: Array<{ id: string; name: string }>
   attachedUsers: Array<{ id: string; name: string }>
-  images?: AiChatImageItem[]
   citations?: RagCitation[]
   provider?: string | null
   model?: string | null
@@ -225,7 +208,6 @@ export interface RagQueryScopeInfo {
 
 export interface RagQueryResponse {
   answer: string
-  images?: AiChatImageItem[]
   citations: RagCitation[]
   provider: string
   model: string

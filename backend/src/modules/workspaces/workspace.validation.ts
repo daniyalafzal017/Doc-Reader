@@ -27,3 +27,7 @@ export const addWorkspaceMemberBodySchema = z
 export const updateWorkspaceMemberBodySchema = z.object({
   workspaceRole: z.enum(WORKSPACE_ROLES),
 })
+
+export const bulkDeleteWorkspacesBodySchema = z.object({
+  workspaceIds: z.array(z.string().min(1)).min(1).max(50),
+})

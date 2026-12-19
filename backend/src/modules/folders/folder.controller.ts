@@ -59,6 +59,29 @@ export const FolderController = {
     res.json(result)
   }),
 
+  bulkMove: asyncHandler(async (req: Request, res: Response) => {
+    const { folderIds, targetWorkspaceId } = req.body as {
+      folderIds: string[]
+      targetWorkspaceId: string
+    }
+    const result = await FolderService.bulkMove(
+      folderIds,
+      targetWorkspaceId,
+      req.user?.id
+    )
+    res.json(result)
+  }),
+
+  bulkDelete: asyncHandler(async (req: Request, res: Response) => {
+    const { folderIds } = req.body as { folderIds: string[] }
+    const result = await FolderService.bulkDelete(
+      folderIds,
+      req.user?.id,
+      req.user?.name
+    )
+    res.json(result)
+  }),
+
   listDocuments: asyncHandler(async (req: Request, res: Response) => {
     const folderId = String(req.params.folderId)
     const pagination = parsePagination(req.query as Record<string, unknown>, 20, 100)

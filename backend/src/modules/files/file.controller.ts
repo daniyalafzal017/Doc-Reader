@@ -97,4 +97,32 @@ export const FileController = {
     )
     res.json(result)
   }),
+
+  bulkMove: asyncHandler(async (req: Request, res: Response) => {
+    const { fileIds, targetFolderId } = req.body as {
+      fileIds: string[]
+      targetFolderId: string
+    }
+    const result = await FileService.bulkMove(
+      fileIds,
+      targetFolderId,
+      req.user?.id,
+      req.user?.name
+    )
+    res.json(result)
+  }),
+
+  bulkDelete: asyncHandler(async (req: Request, res: Response) => {
+    const { fileIds, permanent } = req.body as {
+      fileIds: string[]
+      permanent?: boolean
+    }
+    const result = await FileService.bulkDelete(
+      fileIds,
+      Boolean(permanent),
+      req.user?.id,
+      req.user?.name
+    )
+    res.json(result)
+  }),
 }

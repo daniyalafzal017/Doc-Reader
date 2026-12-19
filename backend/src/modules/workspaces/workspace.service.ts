@@ -324,4 +324,36 @@ export const WorkspaceService = {
 
     return getObjectBuffer(key)
   },
+
+  async bulkDeleteWorkspaces(
+    workspaceIds: string[],
+    actingUserId?: string
+  ): Promise<{
+    deletedCount: number
+    skippedCount: number
+    deletedIds: string[]
+    errors: string[]
+  }> {
+    const uniqueIds = Array.from(new Set(workspaceIds.filter(Boolean)))
+    const deletedIds: string[] = []
+    const errors: string[] = []
+
+    for (const workspaceId of uniqueIds) {
+      try {
+        await this.deleteWorkspace(workspaceId, actingUserId)
+        deletedIds.push(workspaceId)
+      } catch (err) {
+        errors.push(
+          `${workspaceId}: ${err instanceof Error ? err.message : 'Unable to delete workspace'}`
+        )
+      }
+    }
+
+    return {
+      deletedCount: deletedIds.length,
+      skippedCount: uniqueIds.length - deletedIds.length,
+      deletedIds,
+      errors,
+    }
+  },
 }

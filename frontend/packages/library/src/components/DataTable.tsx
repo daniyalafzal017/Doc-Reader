@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { cn } from '../utils/cn'
 import { Table } from './ui/Table'
+import { Checkbox } from './primitives/Checkbox'
 import { Inbox } from 'lucide-react'
 
 export interface TableColumn<T> {
@@ -56,6 +57,12 @@ export interface DataTableProps<T> {
   compact?: boolean
   /** Selected row ids for highlighting */
   selectedRowIds?: (string | number)[]
+  /** Enable row selection checkboxes */
+  selectable?: boolean
+  /** Callback when a single row checkbox toggles */
+  onToggleRow?: (rowKey: string | number, checked: boolean) => void
+  /** Callback when the header Select All checkbox toggles */
+  onToggleAll?: (checked: boolean) => void
 }
 
 export function DataTable<T extends Record<string, any>>({
@@ -76,6 +83,9 @@ export function DataTable<T extends Record<string, any>>({
   striped = false,
   compact = false,
   selectedRowIds = [],
+  selectable = false,
+  onToggleRow,
+  onToggleAll,
 }: DataTableProps<T>) {
   const getRowKey = (item: T, index: number): string | number => {
     if (keyExtractor) return keyExtractor(item, index)
@@ -85,12 +95,29 @@ export function DataTable<T extends Record<string, any>>({
   }
 
   const paddingClass = compact ? 'px-3 py-2' : 'px-4 py-3.5'
+  const allVisibleSelected =
+    selectable &&
+    data.length > 0 &&
+    data.every((item, idx) => selectedRowIds.includes(getRowKey(item, idx)))
+  const totalCols = columns.length + (selectable ? 1 : 0)
 
   return (
     <Table.Root className={className}>
       {/* Table Header */}
       <Table.Header className={headerRowClassName}>
         <Table.Row>
+          {selectable && (
+            <Table.HeaderCell width="44px" align="center" className={cn(paddingClass, 'pr-2')}>
+              <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+                <Checkbox
+                  checked={allVisibleSelected}
+                  disabled={data.length === 0 || isLoading}
+                  onCheckedChange={(checked) => onToggleAll?.(checked === true)}
+                  aria-label="Select all rows"
+                />
+              </div>
+            </Table.HeaderCell>
+          )}
           {columns.map((col, idx) => {
             const headerContent =
               typeof col.header === 'function' ? col.header({ column: col }) : col.header
@@ -115,6 +142,11 @@ export function DataTable<T extends Record<string, any>>({
           // Loading Skeleton Rows
           Array.from({ length: loadingRowsCount }).map((_, rIdx) => (
             <Table.Row key={`skeleton-${rIdx}`} className="animate-pulse">
+              {selectable && (
+                <Table.Cell width="44px" align="center" className={cn(paddingClass, 'pr-2')}>
+                  <div className="h-4 w-4 rounded bg-muted/60 mx-auto" />
+                </Table.Cell>
+              )}
               {columns.map((col, cIdx) => (
                 <Table.Cell
                   key={`cell-${rIdx}-${cIdx}`}
@@ -130,7 +162,7 @@ export function DataTable<T extends Record<string, any>>({
         ) : data.length === 0 ? (
           // Empty State Row
           <Table.Row>
-            <td colSpan={columns.length} className="p-10 text-center">
+            <td colSpan={totalCols} className="p-10 text-center">
               {emptyState || (
                 <div className="flex flex-col items-center justify-center space-y-2">
                   <div className="h-10 w-10 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground">
@@ -161,6 +193,24 @@ export function DataTable<T extends Record<string, any>>({
                   customRowClass
                 )}
               >
+                {selectable && (
+                  <Table.Cell
+                    width="44px"
+                    align="center"
+                    className={cn(paddingClass, 'pr-2')}
+                  >
+                    <div
+                      className="flex items-center justify-center"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Checkbox
+                        checked={isSelected}
+                        onCheckedChange={(checked) => onToggleRow?.(rowKey, checked === true)}
+                        aria-label={`Select row ${String(rowKey)}`}
+                      />
+                    </div>
+                  </Table.Cell>
+                )}
                 {columns.map((col, colIndex) => {
                   let content: React.ReactNode = null
                   if (col.cell) {

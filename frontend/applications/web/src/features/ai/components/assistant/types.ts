@@ -1,6 +1,5 @@
 import type { DocumentItem } from '../../../../types/models'
 import type {
-  AiChatImageItem,
   AiChatMessage,
   AiProviderId,
   RagCitation,
@@ -11,7 +10,6 @@ export interface AssistantChatTurn {
   role: 'user' | 'assistant'
   content: string
   attachedFiles?: Array<{ id: string; name: string }>
-  images?: AiChatImageItem[]
   citations?: RagCitation[]
 }
 
@@ -69,7 +67,6 @@ export const TOOL_PROMPTS = [
   'Summarize all key insights across this folder',
   'Extract key figures, dates, and action items',
   'Compare the main points across the selected files',
-  'Generate a visual illustration based on the files in this folder',
 ]
 
 export function matchesCategoryFilter(
@@ -106,7 +103,6 @@ export function mapDbMessagesToTurns(
     role: m.role,
     content: m.content,
     attachedFiles: m.attachedFiles,
-    images: m.images,
     citations: m.citations,
   }))
 }

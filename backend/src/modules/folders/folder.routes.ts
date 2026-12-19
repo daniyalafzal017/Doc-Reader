@@ -5,6 +5,8 @@ import { FolderController } from './folder.controller.js'
 import { validate } from '../../middlewares/validate.middleware.js'
 import {
   addFolderMemberBodySchema,
+  bulkDeleteFoldersBodySchema,
+  bulkMoveFoldersBodySchema,
   createFolderBodySchema,
   updateFolderBodySchema,
   updateFolderMemberRoleBodySchema,
@@ -18,6 +20,18 @@ foldersRouter.post(
   '/workspaces/:workspaceId/folders',
   validate({ body: createFolderBodySchema }),
   FolderController.create
+)
+
+// Bulk folder routes (must precede /folders/:folderId)
+foldersRouter.post(
+  '/folders/bulk-move',
+  validate({ body: bulkMoveFoldersBodySchema }),
+  FolderController.bulkMove
+)
+foldersRouter.post(
+  '/folders/bulk-delete',
+  validate({ body: bulkDeleteFoldersBodySchema }),
+  FolderController.bulkDelete
 )
 
 // Folder resource routes

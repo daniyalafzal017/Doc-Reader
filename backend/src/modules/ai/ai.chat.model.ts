@@ -1,6 +1,5 @@
 import { query } from '../../config/database.js'
 import type {
-  AiChatImageItem,
   AiChatMessageDto,
   AiChatSessionDto,
   RagCitation,
@@ -25,7 +24,6 @@ interface ChatMessageRow {
   content: string
   attached_files: unknown
   attached_users: unknown
-  generated_images?: unknown
   citations?: unknown
   provider: string | null
   model: string | null
@@ -58,9 +56,6 @@ function toMessageDto(row: ChatMessageRow): AiChatMessageDto {
       : [],
     attachedUsers: Array.isArray(row.attached_users)
       ? (row.attached_users as Array<{ id: string; name: string }>)
-      : [],
-    images: Array.isArray(row.generated_images)
-      ? (row.generated_images as AiChatImageItem[])
       : [],
     citations: Array.isArray(row.citations)
       ? (row.citations as RagCitation[])
@@ -177,7 +172,6 @@ export const AiChatModel = {
     content: string
     attachedFiles?: Array<{ id: string; name: string }>
     attachedUsers?: Array<{ id: string; name: string }>
-    images?: AiChatImageItem[]
     citations?: RagCitation[]
     provider?: string | null
     model?: string | null
@@ -185,9 +179,9 @@ export const AiChatModel = {
   }): Promise<AiChatMessageDto> {
     const res = await query<ChatMessageRow>(
       `INSERT INTO ai_chat_messages (
-         id, session_id, role, content, attached_files, attached_users, generated_images, citations, provider, model, latency_ms
+         id, session_id, role, content, attached_files, attached_users, citations, provider, model, latency_ms
        )
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10, $11)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10)
        RETURNING *`,
       [
         input.id,
@@ -196,7 +190,6 @@ export const AiChatModel = {
         input.content,
         JSON.stringify(input.attachedFiles || []),
         JSON.stringify(input.attachedUsers || []),
-        JSON.stringify(input.images || []),
         JSON.stringify(input.citations || []),
         input.provider ?? null,
         input.model ?? null,

@@ -2,80 +2,67 @@ import { Dialog as RadixDialog } from "radix-ui";
 import { twMerge } from "tailwind-merge";
 import * as React from "react";
 
-function Overlay(
-  props: Readonly<
-    Omit<
-      React.ComponentPropsWithoutRef<typeof RadixDialog.Overlay>,
-      "className"
-    >
-  >,
-) {
+function Overlay({
+  className,
+  ...props
+}: Readonly<React.ComponentPropsWithoutRef<typeof RadixDialog.Overlay>>) {
   return (
     <RadixDialog.Overlay
       className={twMerge(
         "fixed inset-0 z-50",
-        "bg-black/30 backdrop-blur-sm",
+        "bg-black/40 backdrop-blur-sm",
         "data-[state=open]:animate-in data-[state=open]:fade-in-0",
         "data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
+        className,
       )}
       {...props}
     />
   );
 }
 
-function Content(
-  props: Readonly<
-    Omit<
-      React.ComponentPropsWithoutRef<typeof RadixDialog.Content>,
-      "className"
-    >
-  >,
-) {
+function Content({
+  className,
+  ...props
+}: Readonly<React.ComponentPropsWithoutRef<typeof RadixDialog.Content>>) {
   return (
     <RadixDialog.Content
       className={twMerge(
         "fixed left-1/2 top-1/2 z-50",
         "-translate-x-1/2 -translate-y-1/2",
-        "w-full max-w-lg",
-        "max-h-[90vh] overflow-y-auto",
-        "bg-card border border-border rounded-radius",
-        "shadow-lg",
+        "w-[calc(100%-2rem)] max-w-lg",
+        "max-h-[90vh] overflow-y-auto custom-scrollbar",
+        "bg-card border border-border/80 rounded-2xl",
+        "shadow-2xl",
         "py-6 px-6",
         "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
-        "data-[state=open]:slide-in-from-left data-[state=open]:slide-in-from-top",
         "data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95",
-        "data-[state=closed]:slide-out-to-left data-[state=closed]:slide-out-to-top",
         "duration-200",
+        className,
       )}
       {...props}
     />
   );
 }
 
-function Title(
-  props: Readonly<
-    Omit<React.ComponentPropsWithoutRef<typeof RadixDialog.Title>, "className">
-  >,
-) {
+function Title({
+  className,
+  ...props
+}: Readonly<React.ComponentPropsWithoutRef<typeof RadixDialog.Title>>) {
   return (
     <RadixDialog.Title
-      className={twMerge("text-lg font-semibold text-card-foreground")}
+      className={twMerge("text-lg font-bold tracking-tight text-card-foreground", className)}
       {...props}
     />
   );
 }
 
-function Description(
-  props: Readonly<
-    Omit<
-      React.ComponentPropsWithoutRef<typeof RadixDialog.Description>,
-      "className"
-    >
-  >,
-) {
+function Description({
+  className,
+  ...props
+}: Readonly<React.ComponentPropsWithoutRef<typeof RadixDialog.Description>>) {
   return (
     <RadixDialog.Description
-      className={twMerge("text-sm text-muted-foreground", "mb-4")}
+      className={twMerge("text-xs text-muted-foreground", "mb-3", className)}
       {...props}
     />
   );

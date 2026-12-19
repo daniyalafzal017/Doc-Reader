@@ -254,6 +254,4 @@ CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_session_created
   ON ai_chat_messages(session_id, created_at ASC);
 
 ALTER TABLE ai_chat_messages
-  ADD COLUMN IF NOT EXISTS generated_images JSONB NOT NULL DEFAULT '[]'::jsonb;
-ALTER TABLE ai_chat_messages
   ADD COLUMN IF NOT EXISTS citations JSONB NOT NULL DEFAULT '[]'::jsonb;

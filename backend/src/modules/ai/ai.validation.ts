@@ -34,10 +34,7 @@ export const ragQueryBodySchema = z.object({
   folderId: z.string().trim().min(1).optional(),
   workspaceId: z.string().trim().min(1).optional(),
   topK: z.number().int().min(1).max(15).optional(),
-  provider: z
-    .enum(['neon', 'groq', 'gemini', 'openrouter', 'pollinations'])
-    .optional(),
-  responseMode: z.enum(['auto', 'text', 'image']).optional(),
+  provider: z.enum(['neon', 'groq', 'gemini', 'openrouter']).optional(),
   history: z
     .array(
       z.object({

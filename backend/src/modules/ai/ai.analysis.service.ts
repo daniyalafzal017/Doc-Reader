@@ -43,6 +43,47 @@ function inferInitialPipelineType(
   return 'other'
 }
 
+function getPipelineProcessingLabel(pipelineType: AiPipelineType) {
+  if (pipelineType === 'image' || pipelineType === 'scanned_pdf') {
+    return {
+      short: 'OCR',
+      startMsg: (name: string) => `Upload complete — starting OCR & Vision analysis for "${name}"...`,
+      indexingMsg: 'Indexing OCR text & vector embeddings for RAG...',
+      completeMsg: 'OCR & AI analysis complete — summary ready!',
+      notifyTitle: (name: string) => `OCR & AI ready for "${name}"`,
+      failPrefix: 'OCR & AI analysis failed',
+    }
+  }
+  if (pipelineType === 'video') {
+    return {
+      short: 'Video RAG',
+      startMsg: (name: string) => `Upload complete — starting Video RAG analysis for "${name}"...`,
+      indexingMsg: 'Video RAG: indexing transcript & frame chunks into vector store...',
+      completeMsg: 'Video RAG indexing complete — summary ready!',
+      notifyTitle: (name: string) => `Video RAG ready for "${name}"`,
+      failPrefix: 'Video RAG analysis failed',
+    }
+  }
+  if (pipelineType === 'audio') {
+    return {
+      short: 'Audio RAG',
+      startMsg: (name: string) => `Upload complete — starting Audio RAG transcription for "${name}"...`,
+      indexingMsg: 'Audio RAG: indexing transcript chunks into vector store...',
+      completeMsg: 'Audio RAG indexing complete — summary ready!',
+      notifyTitle: (name: string) => `Audio RAG ready for "${name}"`,
+      failPrefix: 'Audio RAG analysis failed',
+    }
+  }
+  return {
+    short: 'RAG Indexing',
+    startMsg: (name: string) => `Upload complete — starting RAG indexing for "${name}"...`,
+    indexingMsg: 'Indexing LangChain RAG chunks & vector embeddings...',
+    completeMsg: 'AI extraction & RAG indexing complete — summary ready!',
+    notifyTitle: (name: string) => `AI & RAG ready for "${name}"`,
+    failPrefix: 'RAG analysis failed',
+  }
+}
+
 function emptyNotAnalyzedDto(documentId: string, pipelineType: AiPipelineType): DocumentAiAnalysisDto {
   return {
     documentId,
@@ -227,11 +268,6 @@ export const AiAnalysisService = {
             mimeType: effectiveMime,
             isAudioOnly,
             preferredProvider: options.provider as AiProviderId | undefined,
-            storageContext: {
-              workspaceId: file.workspace_id,
-              folderId: file.folder_id,
-              documentId: file.id,
-            },
             onProgress: reportProgress,
           })
         } else {
@@ -246,12 +282,13 @@ export const AiAnalysisService = {
         }
 
         progressTarget.pipelineType = result.pipelineType
+        const doneLabels = getPipelineProcessingLabel(result.pipelineType)
 
         await emitProgress(
           progressTarget,
           'indexing',
           88,
-          'Indexing LangChain RAG chunks & vector embeddings...',
+          doneLabels.indexingMsg,
           actingUserId
         )
 
@@ -305,7 +342,7 @@ export const AiAnalysisService = {
           progressTarget,
           'completed',
           100,
-          'OCR & AI analysis complete — summary ready!',
+          doneLabels.completeMsg,
           actingUserId
         )
 
@@ -317,7 +354,7 @@ export const AiAnalysisService = {
           entityType: 'file',
           entityId: fileId,
           eventType: 'file.analyzed',
-          title: `OCR & AI ready for "${file.name}"`,
+          title: doneLabels.notifyTitle(file.name),
           message: `Completed ${result.pipelineType.replace('_', ' ')} extraction (${chunksCount} RAG chunks indexed).`,
           metadata: {
             pipelineType: result.pipelineType,
@@ -343,11 +380,12 @@ export const AiAnalysisService = {
           errorMessage,
         }).catch(() => {})
 
+        const failLabels = getPipelineProcessingLabel(progressTarget.pipelineType)
         await emitProgress(
           progressTarget,
           'failed',
           0,
-          `OCR failed: ${errorMessage}`,
+          `${failLabels.failPrefix}: ${errorMessage}`,
           actingUserId
         )
 
@@ -389,6 +427,7 @@ export const AiAnalysisService = {
         hint.fileCategory,
         null
       )
+      const queueLabels = getPipelineProcessingLabel(pipelineType)
       void emitProgress(
         {
           documentId: fileId,
@@ -399,7 +438,7 @@ export const AiAnalysisService = {
         },
         'queued',
         5,
-        `Upload complete — starting OCR for "${hint.fileName}"...`,
+        queueLabels.startMsg(hint.fileName),
         actingUserId
       )
     }

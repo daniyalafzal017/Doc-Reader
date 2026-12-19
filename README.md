@@ -116,11 +116,46 @@ Verify all services at `http://localhost:8000/api/health/services`.
 
 ---
 
+## Multi-Environment Setup (`development` / `staging` / `production`)
+
+Both backend and frontend support isolated environment configurations without requiring extra shell tools on Windows, macOS, or Linux.
+
+### Backend Environment Resolution
+Pass `--env=<development|staging|production>` (or set `APP_ENV` / `NODE_ENV`). Env files are loaded in precedence order (first file defining a variable wins):
+1. `backend/.env.<APP_ENV>.local` → `backend/.env.<APP_ENV>` → `backend/.env.local` → `backend/.env`
+2. `.env.<APP_ENV>.local` → `.env.<APP_ENV>` → `.env.local` → `.env`
+
+Templates are provided in `backend/.env.development.example`, `backend/.env.staging.example`, and `backend/.env.production.example`. Key environment settings include `CORS_ORIGINS`, `LOG_FORMAT`, `MAX_UPLOAD_MB`, `RAG_TOP_K_FOLDER`, and `RAG_TOP_K_FILE`.
+
+### Frontend Vite Modes
+Mode templates live in `frontend/applications/web/.env.development`, `.env.staging`, and `.env.production` (with `.env.*.local` git-ignored for local overrides).
+
+### Environment Commands
+```bash
+# Development
+npm run dev:backend
+npm run dev:frontend
+
+# Staging
+npm run dev:backend:staging
+npm run dev:frontend:staging
+npm run build:staging
+npm run start:backend:staging
+
+# Production
+npm run build:prod
+npm run start:backend:prod
+```
+
+---
+
 ## Adding Free AI Models Later
 
 By default, `DEFAULT_AI_PROVIDER=neon` routes requests through **Neon AI Gateway** (`NEON_AI_GATEWAY_BASE_URL`).
 - On a Neon Free plan, `/v1/models` works immediately; model completions unlock after adding prepaid AI credits on your Neon Billing page.
 - Alternatively, add free-tier API keys in `.env.local` (or `backend/.env`) and pass `"provider": "groq" | "gemini" | "openrouter"` (or change `DEFAULT_AI_PROVIDER`):
-  - **Groq** (`GROQ_API_KEY`) — `llama-3.3-70b-versatile`
-  - **Google Gemini** (`GEMINI_API_KEY`) — `gemini-2.0-flash`
-  - **OpenRouter** (`OPENROUTER_API_KEY`) — `meta-llama/llama-3.3-70b-instruct:free`
+  - **Groq** (`GROQ_API_KEY`) — `openai/gpt-oss-120b` + `whisper-large-v3-turbo`
+  - **Google Gemini** (`GEMINI_API_KEY`) — `gemini-3.5-flash-lite` + `gemini-embedding-001`
+  - **OpenRouter** (`OPENROUTER_API_KEY`) — `nvidia/nemotron-3.5-super-vl:free`
+
+All AI chat replies return grounded **text/Markdown descriptions with inline citations** (no image generation or image/video return inside chat). Media files are still fully analyzed in the background: **OCR** for images/scanned PDFs, **Video RAG** for videos, **Audio RAG** for audio, and **RAG Indexing** for documents/PDFs.

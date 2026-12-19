@@ -178,6 +178,81 @@ export const FileModel = {
     return Boolean(res.rows[0])
   },
 
+  async moveFilesToFolder(
+    fileIds: string[],
+    targetFolderId: string,
+    targetWorkspaceId: string
+  ): Promise<number> {
+    if (fileIds.length === 0) return 0
+
+    const currentRes = await query<{
+      id: string
+      workspace_id: string
+      size_bytes: string
+    }>(
+      `SELECT id, workspace_id, size_bytes
+       FROM documents
+       WHERE id = ANY($1::text[]) AND deleted_at IS NULL`,
+      [fileIds]
+    )
+    if (currentRes.rows.length === 0) return 0
+
+    const bytesByOldWorkspace = new Map<string, number>()
+    let totalIncomingBytes = 0
+    for (const row of currentRes.rows) {
+      if (row.workspace_id !== targetWorkspaceId) {
+        const bytes = Number(row.size_bytes || 0)
+        totalIncomingBytes += bytes
+        bytesByOldWorkspace.set(
+          row.workspace_id,
+          (bytesByOldWorkspace.get(row.workspace_id) || 0) + bytes
+        )
+      }
+    }
+
+    const idsToUpdate = currentRes.rows.map((r) => r.id)
+
+    await query(
+      `UPDATE documents
+       SET folder_id = $2, workspace_id = $3, updated_at = NOW()
+       WHERE id = ANY($1::text[]) AND deleted_at IS NULL`,
+      [idsToUpdate, targetFolderId, targetWorkspaceId]
+    )
+    await query(
+      `UPDATE document_ai_analyses
+       SET folder_id = $2, workspace_id = $3, updated_at = NOW()
+       WHERE document_id = ANY($1::text[])`,
+      [idsToUpdate, targetFolderId, targetWorkspaceId]
+    )
+    await query(
+      `UPDATE document_chunks
+       SET folder_id = $2, workspace_id = $3
+       WHERE document_id = ANY($1::text[])`,
+      [idsToUpdate, targetFolderId, targetWorkspaceId]
+    )
+
+    for (const [oldWsId, delta] of bytesByOldWorkspace.entries()) {
+      if (delta > 0) {
+        await query(
+          `UPDATE workspaces
+           SET storage_used_bytes = GREATEST(0, storage_used_bytes - $2), updated_at = NOW()
+           WHERE id = $1`,
+          [oldWsId, delta]
+        )
+      }
+    }
+    if (totalIncomingBytes > 0) {
+      await query(
+        `UPDATE workspaces
+         SET storage_used_bytes = storage_used_bytes + $2, updated_at = NOW()
+         WHERE id = $1`,
+        [targetWorkspaceId, totalIncomingBytes]
+      )
+    }
+
+    return idsToUpdate.length
+  },
+
   async hardDelete(fileId: string, workspaceId: string, sizeBytes: number): Promise<void> {
     await query(`DELETE FROM documents WHERE id = $1`, [fileId])
     await query(

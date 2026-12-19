@@ -19,10 +19,14 @@ import { MarkdownViewer, Spinner, ThemeButton } from '@packages/library'
 import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
 import { useAnalyzeDocument, useDocumentAiAnalysis } from '../hooks/useDocumentAi'
 import type { AiPipelineType, DocumentAiAnalysis } from '../types'
+import { getMediaProcessingLabels } from '../utils/processingLabels'
 
 interface DocumentAiInsightsPanelProps {
   fileId: string
   folderId?: string
+  fileCategory?: string
+  extension?: string
+  mimeType?: string
   canAnalyze?: boolean
 }
 
@@ -32,8 +36,8 @@ const PIPELINE_LABEL: Record<AiPipelineType, string> = {
   image: 'Image Vision + OCR',
   scanned_pdf: 'Scanned PDF OCR',
   normal_pdf: 'PDF Parser & Structure',
-  video: 'Video Audio + Keyframes',
-  audio: 'Audio Transcription',
+  video: 'Video RAG (Audio + Keyframes)',
+  audio: 'Audio RAG (Whisper Transcription)',
   document: 'Document Explainer',
   spreadsheet: 'Spreadsheet Analyzer',
   code: 'Code Analyzer',
@@ -67,6 +71,9 @@ function formatTimestamp(sec: number): string {
 export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
   fileId,
   folderId,
+  fileCategory,
+  extension,
+  mimeType,
   canAnalyze = true,
 }) => {
   const { data: analysis, isLoading, isFetching } = useDocumentAiAnalysis(fileId)
@@ -140,10 +147,14 @@ export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
       a?.status === 'processing' ||
       a?.status === 'pending'
     ) {
+      const procLabels = getMediaProcessingLabels({
+        fileCategory,
+        extension,
+        mimeType,
+        pipelineType: liveProgress?.pipelineType || a?.pipelineType,
+      })
       const pct = liveProgress?.progress ?? (analyzeMutation.isPending ? 25 : 15)
-      const stageMsg =
-        liveProgress?.message ||
-        'Running live OCR, extraction & LangChain RAG indexing...'
+      const stageMsg = liveProgress?.message || procLabels.defaultMessage
       return (
         <div className="p-6 rounded-xl border border-primary/25 bg-primary/5 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -151,7 +162,7 @@ export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
               <Spinner size="md" />
               <div className="space-y-0.5">
                 <div className="text-xs sm:text-sm font-bold text-foreground">
-                  Live OCR & AI Extraction in Progress ({pct}%)
+                  {procLabels.heading} ({pct}%)
                 </div>
                 <p className="text-xs text-muted-foreground">{stageMsg}</p>
               </div>
@@ -569,7 +580,7 @@ export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
                         </p>
                         {frame.detectedText && (
                           <p className="text-[11px] font-mono text-muted-foreground bg-background/60 px-2 py-1 rounded border border-border/50">
-                            OCR: {frame.detectedText}
+                            On-screen text: {frame.detectedText}
                           </p>
                         )}
                       </div>

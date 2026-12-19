@@ -14,3 +14,13 @@ export const searchFilesQuerySchema = z.object({
   category: z.string().optional(),
   extension: z.string().optional(),
 })
+
+export const bulkMoveFilesBodySchema = z.object({
+  fileIds: z.array(z.string().min(1)).min(1).max(100),
+  targetFolderId: z.string().min(1),
+})
+
+export const bulkDeleteFilesBodySchema = z.object({
+  fileIds: z.array(z.string().min(1)).min(1).max(100),
+  permanent: z.boolean().optional(),
+})
