@@ -1,5 +1,7 @@
 import type { DocumentItem } from '../../../../types/models'
 import type {
+  AiAttachedFile,
+  AiAttachedUser,
   AiChatMessage,
   AiProviderId,
   RagCitation,
@@ -9,7 +11,8 @@ export interface AssistantChatTurn {
   id: string
   role: 'user' | 'assistant'
   content: string
-  attachedFiles?: Array<{ id: string; name: string }>
+  attachedFiles?: AiAttachedFile[]
+  attachedUsers?: AiAttachedUser[]
   citations?: RagCitation[]
 }
 
@@ -25,6 +28,7 @@ export type AssistantModelChoice = 'auto' | Exclude<AiProviderId, 'neon'>
 
 export interface AssistantBoundFile {
   id: string
+  ref?: string
   name: string
   extension: string
   sizeFormatted: string
@@ -41,6 +45,7 @@ export type AssistantMentionOption =
   | {
       kind: 'file'
       id: string
+      ref?: string
       label: string
       extension: string
       sizeFormatted: string
@@ -90,8 +95,8 @@ export function matchesCategoryFilter(
   return true
 }
 
-export function getSessionStorageKey(folderId: string): string {
-  return `intellidocs_ai_session_${folderId}`
+export function getSessionStorageKey(folderId: string, userId?: string): string {
+  return `intellidocs_ai_session_${userId || 'anon'}_${folderId}`
 }
 
 export function mapDbMessagesToTurns(
@@ -103,6 +108,7 @@ export function mapDbMessagesToTurns(
     role: m.role,
     content: m.content,
     attachedFiles: m.attachedFiles,
+    attachedUsers: m.attachedUsers,
     citations: m.citations,
   }))
 }

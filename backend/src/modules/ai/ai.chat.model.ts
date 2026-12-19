@@ -1,5 +1,7 @@
 import { query } from '../../config/database.js'
 import type {
+  AiAttachedFileDto,
+  AiAttachedUserDto,
   AiChatMessageDto,
   AiChatSessionDto,
   RagCitation,
@@ -52,10 +54,10 @@ function toMessageDto(row: ChatMessageRow): AiChatMessageDto {
     role: row.role === 'assistant' ? 'assistant' : 'user',
     content: row.content,
     attachedFiles: Array.isArray(row.attached_files)
-      ? (row.attached_files as Array<{ id: string; name: string }>)
+      ? (row.attached_files as AiAttachedFileDto[])
       : [],
     attachedUsers: Array.isArray(row.attached_users)
-      ? (row.attached_users as Array<{ id: string; name: string }>)
+      ? (row.attached_users as AiAttachedUserDto[])
       : [],
     citations: Array.isArray(row.citations)
       ? (row.citations as RagCitation[])
@@ -170,8 +172,8 @@ export const AiChatModel = {
     sessionId: string
     role: 'user' | 'assistant'
     content: string
-    attachedFiles?: Array<{ id: string; name: string }>
-    attachedUsers?: Array<{ id: string; name: string }>
+    attachedFiles?: AiAttachedFileDto[]
+    attachedUsers?: AiAttachedUserDto[]
     citations?: RagCitation[]
     provider?: string | null
     model?: string | null

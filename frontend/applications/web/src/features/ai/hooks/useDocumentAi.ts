@@ -41,20 +41,20 @@ export const useAnalyzeDocument = (fileId?: string, folderId?: string) => {
 }
 
 export const useFolderChatSessions = (folderId?: string) => {
-  const { isAuthenticated } = useAuthStore()
+  const { isAuthenticated, user } = useAuthStore()
 
   return useQuery({
-    queryKey: queryKeys.ai.chats(folderId),
+    queryKey: queryKeys.ai.chats(folderId, user?.id),
     queryFn: () => aiService.listChatSessions(folderId!),
     enabled: isAuthenticated && Boolean(folderId),
   })
 }
 
 export const useChatMessages = (sessionId?: string | null) => {
-  const { isAuthenticated } = useAuthStore()
+  const { isAuthenticated, user } = useAuthStore()
 
   return useQuery({
-    queryKey: queryKeys.ai.chatMessages(sessionId || ''),
+    queryKey: queryKeys.ai.chatMessages(sessionId || '', user?.id),
     queryFn: () => aiService.getChatMessages(sessionId!),
     enabled: isAuthenticated && Boolean(sessionId),
   })
@@ -62,13 +62,18 @@ export const useChatMessages = (sessionId?: string | null) => {
 
 export const useDeleteChatSession = (folderId?: string) => {
   const queryClient = useQueryClient()
+  const { user } = useAuthStore()
 
   return useMutation({
     mutationFn: (sessionId: string) => aiService.deleteChatSession(sessionId),
     onSuccess: (_, sessionId) => {
-      queryClient.removeQueries({ queryKey: queryKeys.ai.chatMessages(sessionId) })
+      queryClient.removeQueries({
+        queryKey: queryKeys.ai.chatMessages(sessionId, user?.id),
+      })
       if (folderId) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.ai.chats(folderId) })
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.ai.chats(folderId, user?.id),
+        })
       }
     },
   })
@@ -76,16 +81,21 @@ export const useDeleteChatSession = (folderId?: string) => {
 
 export const useRagQuery = () => {
   const queryClient = useQueryClient()
+  const { user } = useAuthStore()
 
   return useMutation({
     mutationFn: (payload: RagQueryPayload) => aiService.queryRag(payload),
     onSuccess: (data, variables) => {
       if (variables.folderId) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.ai.chats(variables.folderId) })
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.ai.chats(variables.folderId, user?.id),
+        })
       }
       const sid = data.sessionId || variables.sessionId
       if (sid) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.ai.chatMessages(sid) })
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.ai.chatMessages(sid, user?.id),
+        })
       }
     },
   })

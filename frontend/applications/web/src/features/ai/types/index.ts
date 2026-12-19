@@ -129,13 +129,28 @@ export interface AiChatSession {
   updatedAt: string
 }
 
+export interface AiAttachedFile {
+  id: string
+  ref?: string
+  name: string
+  extension?: string
+  fileCategory?: string
+  sizeFormatted?: string
+}
+
+export interface AiAttachedUser {
+  id: string
+  name: string
+  avatar?: string
+}
+
 export interface AiChatMessage {
   id: string
   sessionId: string
   role: 'user' | 'assistant'
   content: string
-  attachedFiles: Array<{ id: string; name: string }>
-  attachedUsers: Array<{ id: string; name: string }>
+  attachedFiles: AiAttachedFile[]
+  attachedUsers: AiAttachedUser[]
   citations?: RagCitation[]
   provider?: string | null
   model?: string | null
@@ -145,8 +160,8 @@ export interface AiChatMessage {
 
 export interface RagQueryScopeInfo {
   mode: 'files' | 'users' | 'folder' | 'workspace'
-  boundFiles: Array<{ id: string; name: string }>
-  boundUsers: Array<{ id: string; name: string }>
+  boundFiles: AiAttachedFile[]
+  boundUsers: AiAttachedUser[]
 }
 
 export interface RagQueryResponse {

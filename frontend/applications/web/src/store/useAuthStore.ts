@@ -97,6 +97,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     localStorage.removeItem(STORAGE_KEY)
     localStorage.removeItem('intelli_user_auth')
     localStorage.removeItem('intelli_admin_auth')
+    try {
+      const keysToRemove: string[] = []
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i)
+        if (key && key.startsWith('intellidocs_ai_session_')) {
+          keysToRemove.push(key)
+        }
+      }
+      for (const key of keysToRemove) {
+        sessionStorage.removeItem(key)
+      }
+    } catch {
+      // ignore storage restriction
+    }
     queryClient.clear()
     set({
       token: null,

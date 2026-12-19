@@ -107,6 +107,9 @@ export const AiChatService = {
       if (existing.userId !== params.userId) {
         throw new HttpError(403, 'You do not have access to this chat session.')
       }
+      if (params.folderId && existing.folderId !== params.folderId) {
+        throw new HttpError(400, 'Chat session does not belong to this folder.')
+      }
       return existing
     }
 

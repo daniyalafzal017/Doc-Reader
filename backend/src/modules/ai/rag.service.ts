@@ -13,6 +13,7 @@ import { getPresignedDownloadUrl } from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
 import { assertWorkspaceMember } from '../../shared/auth/accessControl.js'
 import { hasFolderPermission } from '../../shared/constants/roles.js'
+import { formatBytes } from '../../utils/formatBytes.js'
 import { sealResourceId } from '../../utils/opaqueId.js'
 import { FileModel } from '../files/file.model.js'
 import { FolderModel } from '../folders/folder.model.js'
@@ -22,6 +23,7 @@ import { AiChatModel } from './ai.chat.model.js'
 import { AiChatService } from './ai.chat.service.js'
 import { AiModel } from './ai.model.js'
 import type {
+  AiAttachedFileDto,
   PipelineExtractionResult,
   RagCitation,
   RagQueryInput,
@@ -120,7 +122,7 @@ async function assertAndResolveScope(
   )
   const effectiveUserIds = Array.from(new Set((input.userIds || []).filter(Boolean)))
 
-  const boundFiles: Array<{ id: string; name: string }> = []
+  const boundFiles: AiAttachedFileDto[] = []
 
   for (const docId of effectiveDocIds) {
     const file = await FileModel.findById(docId)
@@ -138,7 +140,19 @@ async function assertAndResolveScope(
         throw new HttpError(403, `You do not have permission to query file "${file.name}".`)
       }
     }
-    boundFiles.push({ id: file.id, name: file.name })
+    const ext = (
+      file.extension ||
+      path.extname(file.name).replace(/^\./, '') ||
+      'file'
+    ).toLowerCase()
+    boundFiles.push({
+      id: file.id,
+      ref: sealResourceId('doc', file.id),
+      name: file.name,
+      extension: ext,
+      fileCategory: file.file_category || 'other',
+      sizeFormatted: formatBytes(Number(file.size_bytes || 0)),
+    })
   }
 
   if (input.folderId) {

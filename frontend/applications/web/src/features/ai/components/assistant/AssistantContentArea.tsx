@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type FC } from 'react'
-import { Check, Copy, FileText, Sparkles } from 'lucide-react'
+import { Check, Copy, Sparkles } from 'lucide-react'
 import {
   MarkdownViewer,
   Spinner,
+  ThemeAvatar,
   type MarkdownCitation,
 } from '@packages/library'
+import type { AiAttachedFile } from '../../types'
+import { AssistantFileIcon } from './AssistantFileIcon'
 import {
   CATEGORY_TABS,
   type AssistantCategoryFilter,
@@ -20,6 +23,7 @@ interface AssistantContentAreaProps {
   hasActiveSession: boolean
   isPending: boolean
   onOpenCitation?: (citation: MarkdownCitation) => void
+  onOpenAttachedFile?: (file: AiAttachedFile) => void
 }
 
 export const AssistantContentArea: FC<AssistantContentAreaProps> = ({
@@ -31,6 +35,7 @@ export const AssistantContentArea: FC<AssistantContentAreaProps> = ({
   hasActiveSession,
   isPending,
   onOpenCitation,
+  onOpenAttachedFile,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -122,16 +127,67 @@ export const AssistantContentArea: FC<AssistantContentAreaProps> = ({
                   turn.role === 'user' ? 'items-end' : 'items-start'
                 }`}
               >
-                {turn.attachedFiles && turn.attachedFiles.length > 0 && (
-                  <div className="flex flex-wrap justify-end gap-1.5 mb-1.5">
-                    {turn.attachedFiles.map((af) => (
-                      <span
-                        key={af.id}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-medium bg-card/90 border border-border text-foreground"
+                {((turn.attachedFiles && turn.attachedFiles.length > 0) ||
+                  (turn.attachedUsers && turn.attachedUsers.length > 0)) && (
+                  <div className="flex flex-wrap justify-end gap-2 mb-2 max-w-[90%] sm:max-w-[80%]">
+                    {turn.attachedFiles?.map((af) => {
+                      const ext = (
+                        af.extension ||
+                        (af.name.includes('.') ? af.name.split('.').pop() : '') ||
+                        'file'
+                      ).toLowerCase()
+                      const subLabel = af.sizeFormatted
+                        ? `${ext} • ${af.sizeFormatted}`
+                        : ext
+                      const inner = (
+                        <>
+                          <div className="h-8 w-8 rounded-lg bg-muted/60 border border-border/60 flex items-center justify-center shrink-0">
+                            <AssistantFileIcon
+                              extension={ext}
+                              fileCategory={af.fileCategory}
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-foreground truncate">
+                              {af.name}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground uppercase">
+                              {subLabel}
+                            </div>
+                          </div>
+                        </>
+                      )
+
+                      return onOpenAttachedFile ? (
+                        <button
+                          key={af.id}
+                          type="button"
+                          onClick={() => onOpenAttachedFile(af)}
+                          title={`Open ${af.name}`}
+                          className="group flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl bg-card/90 border border-border/80 hover:border-primary/40 hover:bg-card transition-colors max-w-[240px] text-left shadow-xs cursor-pointer"
+                        >
+                          {inner}
+                        </button>
+                      ) : (
+                        <div
+                          key={af.id}
+                          className="flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl bg-card/90 border border-border/80 max-w-[240px] text-left shadow-xs"
+                        >
+                          {inner}
+                        </div>
+                      )
+                    })}
+
+                    {turn.attachedUsers?.map((au) => (
+                      <div
+                        key={au.id}
+                        className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-xl bg-card/90 border border-border/80 shadow-xs"
                       >
-                        <FileText className="h-3 w-3 text-primary" />
-                        <span className="truncate max-w-[180px]">{af.name}</span>
-                      </span>
+                        <ThemeAvatar src={au.avatar} name={au.name} size="xs" />
+                        <span className="text-xs font-semibold text-foreground">
+                          {au.name}
+                        </span>
+                      </div>
                     ))}
                   </div>
                 )}

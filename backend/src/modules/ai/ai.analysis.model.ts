@@ -504,12 +504,16 @@ export const AiAnalysisModel = {
 
   async getBoundUsersMeta(
     userIds: string[]
-  ): Promise<Array<{ id: string; name: string }>> {
+  ): Promise<Array<{ id: string; name: string; avatar?: string }>> {
     if (userIds.length === 0) return []
-    const res = await query<{ id: string; name: string; email: string }>(
-      `SELECT id, name, email FROM user_profiles WHERE id = ANY($1::text[])`,
+    const res = await query<{ id: string; name: string; email: string; avatar: string | null }>(
+      `SELECT id, name, email, avatar FROM user_profiles WHERE id = ANY($1::text[])`,
       [userIds]
     )
-    return res.rows.map((r) => ({ id: r.id, name: r.name || r.email || r.id }))
+    return res.rows.map((r) => ({
+      id: r.id,
+      name: r.name || r.email || r.id,
+      avatar: r.avatar || undefined,
+    }))
   },
 }
