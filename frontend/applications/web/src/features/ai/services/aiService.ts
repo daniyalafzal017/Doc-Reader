@@ -29,6 +29,36 @@ export const aiService = {
     )
   },
 
+  translateDocumentSummary: async (
+    fileId: string,
+    language: string
+  ): Promise<{
+    documentId: string
+    language: string
+    dir: 'rtl' | 'ltr'
+    summary: string
+    explanation: string
+    keyPoints: string[]
+    provider: string
+    model: string
+    cached: boolean
+  }> => {
+    return apiClient.post<
+      {
+        documentId: string
+        language: string
+        dir: 'rtl' | 'ltr'
+        summary: string
+        explanation: string
+        keyPoints: string[]
+        provider: string
+        model: string
+        cached: boolean
+      },
+      { language: string }
+    >(API_ENDPOINTS.AI.TRANSLATE_DOCUMENT_SUMMARY(fileId), { language })
+  },
+
   queryRag: async (payload: RagQueryPayload): Promise<RagQueryResponse> => {
     return apiClient.post<RagQueryResponse, RagQueryPayload>(
       API_ENDPOINTS.AI.RAG_QUERY,

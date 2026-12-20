@@ -26,6 +26,11 @@ export const analyzeDocumentBodySchema = z.object({
   aiConfigId: z.string().trim().min(1).optional(),
 })
 
+export const translateDocumentSummaryBodySchema = z.object({
+  language: z.string().trim().min(1, 'Language is required').max(60),
+  aiConfigId: z.string().trim().min(1).optional(),
+})
+
 export const ragQueryBodySchema = z.object({
   question: z.string().trim().min(1, 'Question is required').max(2000),
   sessionId: z.string().trim().min(1).optional(),

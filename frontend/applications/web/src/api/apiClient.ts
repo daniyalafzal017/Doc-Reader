@@ -57,10 +57,17 @@ class ApiClient {
     }
 
     if (!response.ok) {
-      const errObj = data as { error?: string; message?: string } | null
-      throw new Error(
+      const errObj = data as {
+        error?: string
+        message?: string
+        details?: unknown
+      } | null
+      const apiError = new Error(
         errObj?.error || errObj?.message || `Request failed (HTTP ${response.status})`
-      )
+      ) as Error & { status?: number; details?: unknown }
+      apiError.status = response.status
+      apiError.details = errObj?.details
+      throw apiError
     }
 
     return data as T

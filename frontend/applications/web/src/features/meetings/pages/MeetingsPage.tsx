@@ -2,9 +2,10 @@ import { useState, type FC, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Calendar,
-  ExternalLink,
+  FileAudio,
   Globe,
   Plus,
+  ShieldAlert,
   Sparkles,
   UserPlus,
   Users,
@@ -27,6 +28,7 @@ import { useMeetings } from '../hooks/useMeetings'
 import { useWorkspaceMembers, useWorkspaces } from '../../workspace/hooks/useWorkspace'
 import { PaginationControls } from '../../../components/common/PaginationControls'
 import { appRoutes } from '../../../utils/routes'
+import { getNotInWorkspaceUsers, type NotInWorkspaceUser } from '../types'
 
 export const MeetingsPage: FC = () => {
   const navigate = useNavigate()
@@ -50,7 +52,8 @@ export const MeetingsPage: FC = () => {
   const [meetingTitle, setMeetingTitle] = useState('')
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([])
   const [inviteEmailsRaw, setInviteEmailsRaw] = useState('')
-  const [addInviteesToWorkspace, setAddInviteesToWorkspace] = useState(false)
+  const [outsiders, setOutsiders] = useState<NotInWorkspaceUser[] | null>(null)
+  const [createError, setCreateError] = useState<string | null>(null)
 
   const { members: workspaceMembers } = useWorkspaceMembers(
     workspace?.id,
@@ -66,27 +69,48 @@ export const MeetingsPage: FC = () => {
     )
   }
 
-  const handleCreateMeeting = async (e: FormEvent) => {
-    e.preventDefault()
+  const resetDialog = () => {
+    setShowCreateDialog(false)
+    setMeetingTitle('')
+    setSelectedMemberIds([])
+    setInviteEmailsRaw('')
+    setOutsiders(null)
+    setCreateError(null)
+  }
+
+  const submitCreate = async (addToWorkspace: boolean) => {
     if (!workspace) return
+    setCreateError(null)
     const emails = inviteEmailsRaw
       .split(',')
       .map((s) => s.trim())
       .filter((s) => s.includes('@'))
 
-    const started = await startLiveMeeting({
-      title: meetingTitle.trim() || 'Live Workspace Huddle',
-      invitedUserIds: selectedMemberIds,
-      invitedEmails: emails,
-      addToWorkspace: addInviteesToWorkspace,
-    })
+    try {
+      const started = await startLiveMeeting({
+        title: meetingTitle.trim() || 'Live Workspace Huddle',
+        invitedUserIds: selectedMemberIds,
+        invitedEmails: emails,
+        ...(addToWorkspace ? { addToWorkspace: true } : {}),
+      })
+      resetDialog()
+      navigate(`${appRoutes.meeting(started)}?join=1`)
+    } catch (err) {
+      const missing = getNotInWorkspaceUsers(err)
+      if (missing && missing.length > 0 && !addToWorkspace) {
+        setOutsiders(missing)
+      } else {
+        setOutsiders(null)
+        setCreateError(
+          err instanceof Error ? err.message : 'Unable to start meeting.'
+        )
+      }
+    }
+  }
 
-    setShowCreateDialog(false)
-    setMeetingTitle('')
-    setSelectedMemberIds([])
-    setInviteEmailsRaw('')
-    setAddInviteesToWorkspace(false)
-    navigate(`${appRoutes.meeting(started)}?join=1`)
+  const handleCreateMeeting = (e: FormEvent) => {
+    e.preventDefault()
+    void submitCreate(false)
   }
 
   return (
@@ -96,13 +120,13 @@ export const MeetingsPage: FC = () => {
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground mb-1">
             <Video className="h-3.5 w-3.5 text-primary" />
-            <span>LiveKit Real-Time Collaboration</span>
+            <span>Workspace Meetings</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
             Meetings &amp; Huddles
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Live audio, video, screen sharing, instant invites, and multilingual AI summaries for{' '}
+            Full-screen LiveKit rooms, automatic audio recording, and multilingual AI summaries for{' '}
             <span className="text-foreground font-medium">
               {workspace?.name || 'your workspace'}
             </span>
@@ -150,17 +174,17 @@ export const MeetingsPage: FC = () => {
             <Spinner size="md" />
           </div>
         ) : meetings.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card overflow-hidden p-12 text-center">
-            <div className="h-12 w-12 rounded-xl bg-muted/60 text-muted-foreground flex items-center justify-center mx-auto mb-3">
+          <div className="rounded-2xl border border-border bg-card overflow-hidden p-12 text-center">
+            <div className="h-12 w-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-3">
               <Calendar className="h-6 w-6" />
             </div>
             <h3 className="text-base font-bold text-foreground">
-              No meeting sessions yet
+              No meetings yet
             </h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-              Start an instant LiveKit huddle, invite teammates with real-time notifications, and capture multilingual AI summaries.
+              Start an instant video meeting with your workspace team. Audio recordings and AI summaries are saved privately for attendees.
             </p>
-            <div className="mt-5 flex items-center justify-center gap-3">
+            <div className="mt-5 flex items-center justify-center">
               <ThemeButton
                 variant="primary"
                 size="sm"
@@ -168,7 +192,7 @@ export const MeetingsPage: FC = () => {
                 disabled={!workspace}
                 onClick={() => setShowCreateDialog(true)}
               >
-                Start Instant Huddle
+                Start Instant Meeting
               </ThemeButton>
             </div>
           </div>
@@ -178,7 +202,7 @@ export const MeetingsPage: FC = () => {
               <div
                 key={m.id}
                 onClick={() => navigate(appRoutes.meeting(m))}
-                className="p-4 rounded-xl border border-border bg-card hover:border-primary/40 hover:bg-muted/30 transition-all cursor-pointer flex flex-col justify-between gap-3"
+                className="p-4 rounded-2xl border border-border bg-card hover:border-primary/40 hover:bg-muted/25 transition-all cursor-pointer flex flex-col justify-between gap-3"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1.5">
@@ -210,14 +234,21 @@ export const MeetingsPage: FC = () => {
                       <span className="inline-flex items-center gap-1">
                         <Users className="h-3 w-3" /> {m.participantsCount}
                       </span>
+                      {(m.recordingsCount || 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 text-foreground/80">
+                          <FileAudio className="h-3 w-3 text-primary" />
+                          {m.recordingsCount}{' '}
+                          {m.recordingsCount === 1 ? 'recording' : 'recordings'}
+                        </span>
+                      )}
                       {m.detectedLanguage && (
                         <span className="inline-flex items-center gap-1">
                           <Globe className="h-3 w-3" /> {m.detectedLanguage}
                         </span>
                       )}
-                      <span className="font-mono truncate max-w-[160px]">
-                        {m.roomUri}
-                      </span>
+                      {m.createdAt && (
+                        <span>{new Date(m.createdAt).toLocaleDateString()}</span>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -230,26 +261,7 @@ export const MeetingsPage: FC = () => {
                           navigate(`${appRoutes.meeting(m)}?join=1`)
                         }}
                       >
-                        Join Live
-                      </ThemeButton>
-                    )}
-                    {m.savedRecording && (
-                      <ThemeButton
-                        variant="outline"
-                        size="sm"
-                        rightIcon={<ExternalLink className="h-3 w-3" />}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          navigate(
-                            appRoutes.content(
-                              m.savedRecording!.workspaceRef,
-                              m.savedRecording!.folderRef,
-                              m.savedRecording!.documentRef
-                            )
-                          )
-                        }}
-                      >
-                        Only Me
+                        Join
                       </ThemeButton>
                     )}
                     <ThemeButton
@@ -260,12 +272,11 @@ export const MeetingsPage: FC = () => {
                         navigate(appRoutes.meeting(m))
                       }}
                     >
-                      {m.summaryStatus === 'ready' ? 'Summary' : 'Details'}
+                      {m.summaryStatus === 'ready' ? 'Summary' : 'Open'}
                     </ThemeButton>
                   </div>
                 </div>
 
-                {/* Meeting Summary Preview right in the listing */}
                 {m.summaryData?.executiveSummary && (
                   <p className="text-xs text-muted-foreground line-clamp-2 border-t border-border/50 pt-2.5 leading-relaxed">
                     {m.summaryData.executiveSummary}
@@ -279,26 +290,32 @@ export const MeetingsPage: FC = () => {
         <PaginationControls
           pagination={pagination}
           onPageChange={setPage}
-          itemLabel="sessions"
+          itemLabel="meetings"
           isFetching={isFetching}
         />
       </div>
 
-      {/* Create & Invite Meeting Dialog */}
-      <Dialog.Root open={showCreateDialog} onOpenChange={setShowCreateDialog}>
+      {/* Create Meeting Dialog */}
+      <Dialog.Root
+        open={showCreateDialog}
+        onOpenChange={(open) => {
+          if (!open) resetDialog()
+          else setShowCreateDialog(true)
+        }}
+      >
         <Dialog.Portal>
           <Dialog.Overlay />
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Start LiveKit Meeting</DialogTitle>
+              <DialogTitle>New Meeting</DialogTitle>
               <DialogDescription>
-                Create a live audio/video room in {workspace?.name || 'workspace'} and notify invited teammates immediately.
+                Start a live meeting in {workspace?.name || 'your workspace'}. Everyone invited must be a workspace member.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleCreateMeeting} className="space-y-4">
               <ThemeInput
                 label="Meeting Title"
-                placeholder="e.g. Sprint Planning, Architecture Review"
+                placeholder="e.g. Sprint Planning, Product Sync"
                 value={meetingTitle}
                 onChange={(e) => setMeetingTitle(e.target.value)}
                 required
@@ -345,22 +362,43 @@ export const MeetingsPage: FC = () => {
               )}
 
               <ThemeInput
-                label="Additional Emails (comma-separated, works for outside users too)"
+                label="Invite by Email (comma-separated, optional)"
                 placeholder="alice@company.com, bob@company.com"
                 value={inviteEmailsRaw}
-                onChange={(e) => setInviteEmailsRaw(e.target.value)}
+                onChange={(e) => {
+                  setInviteEmailsRaw(e.target.value)
+                  setOutsiders(null)
+                }}
               />
 
-              {inviteEmailsRaw.trim() && (
-                <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={addInviteesToWorkspace}
-                    onChange={(e) => setAddInviteesToWorkspace(e.target.checked)}
-                    className="rounded border-border accent-primary"
-                  />
-                  <span>Also add invited outside users to this workspace</span>
-                </label>
+              {outsiders && (
+                <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 space-y-2.5">
+                  <div className="flex items-start gap-2 text-xs text-foreground">
+                    <ShieldAlert className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                    <p className="leading-relaxed">
+                      <strong>
+                        {outsiders.map((u) => u.name || u.email).join(', ')}
+                      </strong>{' '}
+                      {outsiders.length === 1 ? 'is' : 'are'} not in this workspace yet.
+                      External users must be added to the workspace first before joining.
+                    </p>
+                  </div>
+                  <ThemeButton
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    className="w-full text-xs"
+                    isLoading={isStarting}
+                    loadingText="Adding & starting..."
+                    onClick={() => void submitCreate(true)}
+                  >
+                    Add to Workspace &amp; Start Meeting
+                  </ThemeButton>
+                </div>
+              )}
+
+              {createError && (
+                <p className="text-xs text-destructive">{createError}</p>
               )}
 
               <DialogFooter>
@@ -368,7 +406,7 @@ export const MeetingsPage: FC = () => {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setShowCreateDialog(false)}
+                  onClick={resetDialog}
                 >
                   Cancel
                 </ThemeButton>
@@ -378,9 +416,9 @@ export const MeetingsPage: FC = () => {
                   size="sm"
                   leftIcon={<Video className="h-3.5 w-3.5" />}
                   isLoading={isStarting}
-                  loadingText="Starting Room..."
+                  loadingText="Starting..."
                 >
-                  Start &amp; Join Room
+                  Start &amp; Join
                 </ThemeButton>
               </DialogFooter>
             </form>

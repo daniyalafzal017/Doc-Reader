@@ -1,4 +1,4 @@
-import { estimateTokens, type AiProviderId } from '../../config/ai.js'
+import { chatCompletion, estimateTokens, type AiProviderId } from '../../config/ai.js'
 import { cache } from '../../config/redis.js'
 import { getObjectBuffer } from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
@@ -473,5 +473,170 @@ export const AiAnalysisService = {
         )
       })
     })
+  },
+
+  async translateDocumentSummary(
+    fileId: string,
+    targetLanguage: string,
+    actingUserId?: string,
+    aiConfigId?: string
+  ): Promise<{
+    documentId: string
+    language: string
+    dir: 'rtl' | 'ltr'
+    summary: string
+    explanation: string
+    keyPoints: string[]
+    provider: string
+    model: string
+    cached: boolean
+  }> {
+    const uid = requireUserId(actingUserId)
+    const file = await FileModel.findById(fileId)
+    if (!file) throw new HttpError(404, `File not found: ${fileId}`)
+
+    const folder = await FolderModel.findRawById(file.folder_id)
+    if (!folder) throw new HttpError(404, 'Folder not found')
+    if (folder.creator_id !== uid) {
+      const role = await FolderModel.resolveUserRole(file.folder_id, uid)
+      if (!hasFolderPermission(role, 'canViewFiles')) {
+        throw new HttpError(403, 'You do not have access to this file.')
+      }
+    }
+
+    const analysis = await AiAnalysisModel.findByDocumentId(fileId)
+    if (!analysis || analysis.status !== 'completed') {
+      throw new HttpError(
+        400,
+        'AI analysis is not completed for this file yet. Please analyze the file first.'
+      )
+    }
+
+    const cleanLang = targetLanguage.trim()
+    if (!cleanLang) {
+      throw new HttpError(400, 'Target language is required.')
+    }
+
+    const normalizedKey = cleanLang.toLowerCase().replace(/[^a-z0-9]+/g, '_')
+    const rtlLanguages = new Set([
+      'arabic',
+      'urdu',
+      'persian',
+      'farsi',
+      'hebrew',
+      'pashto',
+      'sindhi',
+      'kurdish',
+    ])
+    const dir: 'rtl' | 'ltr' = rtlLanguages.has(normalizedKey) ? 'rtl' : 'ltr'
+    const cacheKey = `ai:doc-translation:${fileId}:${analysis.updatedAt || 'v1'}:${normalizedKey}`
+
+    const cachedValue = await cache.get<{
+      documentId: string
+      language: string
+      dir: 'rtl' | 'ltr'
+      summary: string
+      explanation: string
+      keyPoints: string[]
+      provider: string
+      model: string
+    }>(cacheKey)
+
+    if (cachedValue) {
+      return { ...cachedValue, cached: true }
+    }
+
+    const customConfig = await AiConfigService.resolveRuntimeConfig(uid, aiConfigId)
+    AiConfigService.assertModelAvailable(customConfig)
+
+    const sourcePayload = {
+      fileName: file.name,
+      pipelineType: analysis.pipelineType,
+      explanation: analysis.explanation || '',
+      summary: analysis.summary || '',
+      keyPoints: analysis.keyPoints || [],
+    }
+
+    const systemPrompt = [
+      `You are an expert multilingual translator for Intelli Docs.`,
+      `Translate the provided file AI insights (from a Video, Audio, PDF, Image, or Document) accurately and naturally into "${cleanLang}".`,
+      'Preserve all Markdown formatting (headings, bold text, bullet lists, tables, code blocks) inside "explanation" and "summary".',
+      'Do not omit important facts, numbers, decisions, or technical terms.',
+      '',
+      'Respond ONLY with a valid JSON object matching this exact schema:',
+      '{',
+      '  "explanation": "translated explanation markdown",',
+      '  "summary": "translated executive summary markdown",',
+      '  "keyPoints": ["translated key point 1", "translated key point 2"]',
+      '}',
+    ].join('\n')
+
+    const userPrompt = JSON.stringify(sourcePayload, null, 2)
+
+    const completion = await chatCompletion({
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.2,
+      customConfig,
+    })
+
+    await AiModel.logUsage({
+      userId: uid,
+      workspaceId: file.workspace_id,
+      provider: completion.provider,
+      model: completion.model,
+      promptTokens: completion.usage?.promptTokens ?? estimateTokens(userPrompt),
+      completionTokens:
+        completion.usage?.completionTokens ?? estimateTokens(completion.content),
+      latencyMs: completion.latencyMs,
+      status: 'ok',
+      configId: customConfig?.id ?? null,
+      estimated: !completion.usage,
+    }).catch(() => {})
+
+    const raw = completion.content.trim()
+    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
+    const candidate = fenced ? fenced[1].trim() : raw
+    let parsed: Record<string, unknown> | null = null
+    const firstBrace = candidate.indexOf('{')
+    const lastBrace = candidate.lastIndexOf('}')
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        parsed = JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as Record<
+          string,
+          unknown
+        >
+      } catch {
+        parsed = null
+      }
+    }
+
+    const translated = {
+      documentId: fileId,
+      language: cleanLang,
+      dir,
+      explanation:
+        typeof parsed?.explanation === 'string' && parsed.explanation.trim()
+          ? parsed.explanation.trim()
+          : analysis.explanation
+            ? completion.content
+            : '',
+      summary:
+        typeof parsed?.summary === 'string' && parsed.summary.trim()
+          ? parsed.summary.trim()
+          : !analysis.explanation
+            ? completion.content
+            : analysis.summary || '',
+      keyPoints: Array.isArray(parsed?.keyPoints)
+        ? parsed.keyPoints.map(String).filter(Boolean)
+        : analysis.keyPoints || [],
+      provider: completion.provider,
+      model: completion.model,
+    }
+
+    await cache.set(cacheKey, translated, 60 * 60 * 24) // cache for 24h
+    return { ...translated, cached: false }
   },
 }

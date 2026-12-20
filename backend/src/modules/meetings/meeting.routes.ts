@@ -28,15 +28,12 @@ meetingsRouter.post(
   MeetingController.create
 )
 meetingsRouter.post('/:meetingId/token', MeetingController.issueToken)
+meetingsRouter.post('/:meetingId/leave', MeetingController.leave)
 meetingsRouter.get('/:meetingId/participants', MeetingController.listParticipants)
 meetingsRouter.post(
   '/:meetingId/participants',
   validate({ body: inviteParticipantsBodySchema }),
   MeetingController.inviteParticipants
-)
-meetingsRouter.post(
-  '/:meetingId/participants/:userId/add-to-workspace',
-  MeetingController.addParticipantToWorkspace
 )
 meetingsRouter.post(
   '/:meetingId/participants/:identity/mute',
@@ -47,15 +44,18 @@ meetingsRouter.delete(
   '/:meetingId/participants/:identity',
   MeetingController.removeParticipant
 )
+
+// Meeting recordings (separate meeting_recordings table, attendees only)
+meetingsRouter.get('/:meetingId/recordings', MeetingController.listRecordings)
 meetingsRouter.post(
-  '/:meetingId/audio-summary',
+  '/:meetingId/recordings',
   uploadSingleFile,
-  MeetingController.uploadAudioAndSummarize
+  MeetingController.uploadRecording
 )
 meetingsRouter.post(
-  '/:meetingId/summary',
+  '/:meetingId/recordings/:recordingId/summary',
   validate({ body: generateSummaryBodySchema }),
-  MeetingController.regenerateSummary
+  MeetingController.regenerateRecordingSummary
 )
-meetingsRouter.post('/:meetingId/leave', MeetingController.leave)
+
 meetingsRouter.post('/:meetingId/end', MeetingController.end)

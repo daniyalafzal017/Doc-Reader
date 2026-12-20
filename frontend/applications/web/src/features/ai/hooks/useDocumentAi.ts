@@ -19,6 +19,23 @@ export const useDocumentAiAnalysis = (fileId?: string) => {
   })
 }
 
+export const useTranslatedDocumentSummary = (
+  fileId?: string,
+  language?: string,
+  enabled = true
+) => {
+  const { isAuthenticated } = useAuthStore()
+  const cleanLang = (language || '').trim()
+
+  return useQuery({
+    queryKey: ['ai', 'analysis-translation', fileId || '', cleanLang] as const,
+    queryFn: () => aiService.translateDocumentSummary(fileId!, cleanLang),
+    enabled: isAuthenticated && Boolean(fileId) && Boolean(cleanLang) && enabled,
+    staleTime: Infinity,
+    retry: false,
+  })
+}
+
 export const useAnalyzeDocument = (fileId?: string, folderId?: string) => {
   const queryClient = useQueryClient()
 

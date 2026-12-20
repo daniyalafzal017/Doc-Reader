@@ -2,8 +2,8 @@ import type { Request, Response } from 'express'
 import { requireUserId } from '../../shared/auth/accessControl.js'
 import { asyncHandler } from '../../utils/asyncHandler.js'
 import { parsePagination } from '../../utils/pagination.js'
+import { MeetingRecordingService } from './meeting.recording.service.js'
 import { MeetingService } from './meeting.service.js'
-import { MeetingSummaryService } from './meeting.summary.service.js'
 import type {
   CreateMeetingInput,
   GenerateMeetingSummaryInput,
@@ -19,8 +19,7 @@ export const MeetingController = {
   }),
 
   getById: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    res.json(await MeetingService.getById(meetingId, req.user?.id))
+    res.json(await MeetingService.getById(String(req.params.meetingId), req.user?.id))
   }),
 
   create: asyncHandler(async (req: Request, res: Response) => {
@@ -34,68 +33,72 @@ export const MeetingController = {
   }),
 
   issueToken: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    const tokenPayload = await MeetingService.issueJoinToken(meetingId, {
-      id: req.user?.id,
-      name: req.user?.name,
-    })
-    res.json(tokenPayload)
-  }),
-
-  listParticipants: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    res.json(await MeetingService.listParticipants(meetingId, req.user?.id))
-  }),
-
-  inviteParticipants: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    const result = await MeetingService.inviteParticipants(
-      meetingId,
-      req.body as InviteMeetingParticipantsInput,
-      req.user?.id,
-      req.user?.name || 'Teammate'
-    )
-    res.json(result)
-  }),
-
-  addParticipantToWorkspace: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    const targetUserId = String(req.params.userId)
     res.json(
-      await MeetingService.addParticipantToWorkspace(
-        meetingId,
-        targetUserId,
-        req.user?.id,
-        req.user?.name || 'Workspace Admin'
-      )
+      await MeetingService.issueJoinToken(String(req.params.meetingId), {
+        id: req.user?.id,
+        name: req.user?.name,
+      })
     )
   }),
 
   leave: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    res.json(await MeetingService.leave(meetingId, req.user?.id))
+    res.json(await MeetingService.leave(String(req.params.meetingId), req.user?.id))
+  }),
+
+  listParticipants: asyncHandler(async (req: Request, res: Response) => {
+    res.json(
+      await MeetingService.listParticipants(String(req.params.meetingId), req.user?.id)
+    )
+  }),
+
+  inviteParticipants: asyncHandler(async (req: Request, res: Response) => {
+    res.json(
+      await MeetingService.inviteParticipants(
+        String(req.params.meetingId),
+        req.body as InviteMeetingParticipantsInput,
+        req.user?.id,
+        req.user?.name || 'Teammate'
+      )
+    )
   }),
 
   muteParticipant: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    const identity = String(req.params.identity)
     const muted = (req.body as { muted?: boolean })?.muted ?? true
     res.json(
-      await MeetingService.muteParticipant(meetingId, identity, muted, req.user?.id)
+      await MeetingService.muteParticipant(
+        String(req.params.meetingId),
+        String(req.params.identity),
+        muted,
+        req.user?.id
+      )
     )
   }),
 
   removeParticipant: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    const identity = String(req.params.identity)
     res.json(
-      await MeetingService.removeParticipant(meetingId, identity, req.user?.id)
+      await MeetingService.removeParticipant(
+        String(req.params.meetingId),
+        String(req.params.identity),
+        req.user?.id
+      )
     )
   }),
 
-  uploadAudioAndSummarize: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    const body = (req.body || {}) as GenerateMeetingSummaryInput
+  listRecordings: asyncHandler(async (req: Request, res: Response) => {
+    res.json({
+      recordings: await MeetingRecordingService.list(
+        String(req.params.meetingId),
+        req.user?.id
+      ),
+    })
+  }),
+
+  uploadRecording: asyncHandler(async (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      durationSeconds?: string
+      outputLanguage?: string
+      configId?: string
+    }
     const file = req.file
       ? {
           buffer: req.file.buffer,
@@ -103,37 +106,36 @@ export const MeetingController = {
           mimetype: req.file.mimetype,
         }
       : undefined
-    const updated = await MeetingSummaryService.processAudioAndSummarize({
-      meetingId,
+    const recording = await MeetingRecordingService.upload({
+      meetingId: String(req.params.meetingId),
       file,
+      durationSeconds: Number(body.durationSeconds) || 0,
       outputLanguage: body.outputLanguage,
       configId: body.configId,
       actingUserId: req.user?.id,
       actingUserName: req.user?.name,
     })
-    res.json(updated)
+    res.status(202).json(recording)
   }),
 
-  regenerateSummary: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    const updated = await MeetingSummaryService.regenerateFromTranscript(
-      meetingId,
-      (req.body || {}) as GenerateMeetingSummaryInput,
-      req.user?.id
+  regenerateRecordingSummary: asyncHandler(async (req: Request, res: Response) => {
+    res.json(
+      await MeetingRecordingService.regenerateSummary(
+        String(req.params.meetingId),
+        String(req.params.recordingId),
+        (req.body || {}) as GenerateMeetingSummaryInput,
+        req.user?.id
+      )
     )
-    res.json(updated)
   }),
 
   end: asyncHandler(async (req: Request, res: Response) => {
-    const meetingId = String(req.params.meetingId)
-    res.json(await MeetingService.end(meetingId, req.user?.id))
+    res.json(await MeetingService.end(String(req.params.meetingId), req.user?.id))
   }),
 
   livekitWebhook: asyncHandler(async (req: Request, res: Response) => {
     const rawBody =
-      typeof req.body === 'string'
-        ? req.body
-        : JSON.stringify(req.body || {})
+      typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {})
     await MeetingService.handleLiveKitWebhook(rawBody, req.headers.authorization)
     res.json({ received: true })
   }),

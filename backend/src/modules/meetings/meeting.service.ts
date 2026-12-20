@@ -17,6 +17,7 @@ import { NotificationService } from '../notifications/notification.service.js'
 import { UserModel } from '../users/user.model.js'
 import { WorkspaceModel } from '../workspaces/workspace.model.js'
 import { MeetingModel } from './meeting.model.js'
+import { MeetingRecordingService } from './meeting.recording.service.js'
 import type {
   CreateMeetingInput,
   InviteMeetingParticipantsInput,
@@ -26,7 +27,7 @@ import type {
 } from './meeting.types.js'
 
 const DEFAULT_PAGINATION: PaginationParams = { page: 1, limit: 20, offset: 0 }
-const AUTO_END_DELAY_MS = 60_000 // Auto-end meeting after 1 minute when <= 1 user remains
+const AUTO_END_DELAY_MS = 60_000 // end the meeting 1 minute after it has 0 or 1 people
 
 const autoEndTimers = new Map<string, NodeJS.Timeout>()
 
@@ -47,7 +48,6 @@ function scheduleAutoEndIfLowParticipants(
     cancelAutoEndTimer(meetingId)
     return
   }
-
   if (autoEndTimers.has(meetingId)) return
 
   const timer = setTimeout(() => {
@@ -56,14 +56,8 @@ function scheduleAutoEndIfLowParticipants(
       try {
         const latest = await MeetingModel.findById(meetingId)
         if (!latest || !latest.isLive) return
-
-        const liveParticipants = await LiveKitAdmin.listParticipants(livekitRoomName)
-        const activeCount =
-          liveParticipants.length > 0
-            ? liveParticipants.length
-            : latest.participantsCount
-
-        if (activeCount <= 1) {
+        const live = await LiveKitAdmin.listParticipants(livekitRoomName)
+        if (live.length <= 1) {
           await LiveKitAdmin.deleteRoom(livekitRoomName).catch(() => {})
           await MeetingModel.end(meetingId)
         }
@@ -73,49 +67,88 @@ function scheduleAutoEndIfLowParticipants(
     })()
   }, AUTO_END_DELAY_MS)
 
-  if (typeof timer.unref === 'function') {
-    timer.unref()
-  }
+  if (typeof timer.unref === 'function') timer.unref()
   autoEndTimers.set(meetingId, timer)
 }
 
-async function resolveTargetUserIds(
+/**
+ * Resolves invitees and enforces the workspace rule:
+ * everyone in a meeting must already belong to the meeting's workspace.
+ * Users outside the workspace are only added first when `addToWorkspace` is true
+ * (and the acting user is a workspace admin); otherwise a 409 lists who is missing.
+ */
+async function prepareInvitees(params: {
+  workspaceId: string
+  actingUserId: string
+  actingUserName: string
   input: InviteMeetingParticipantsInput
-): Promise<string[]> {
+}): Promise<string[]> {
+  const { workspaceId, actingUserId, actingUserName, input } = params
   const ids = new Set<string>(
     (input.userIds || []).map((id) => id.trim()).filter(Boolean)
   )
+
+  const missingEmails: string[] = []
   for (const email of input.emails || []) {
     const trimmed = email.trim()
     if (!trimmed) continue
     const user = await UserModel.findByEmail(trimmed)
-    if (user?.id) {
-      ids.add(user.id)
-    }
+    if (user?.id) ids.add(user.id)
+    else missingEmails.push(trimmed)
   }
-  return Array.from(ids)
-}
+  if (missingEmails.length > 0) {
+    throw new HttpError(
+      404,
+      `No Intelli Docs account found for: ${missingEmails.join(', ')}`
+    )
+  }
 
-/**
- * Allows access to a meeting if the user is either a member of its workspace
- * OR was explicitly invited as a meeting participant (outside user).
- */
-export async function assertMeetingAccess(
-  meeting: MeetingDto,
-  userId: string
-): Promise<{ isWorkspaceMember: boolean }> {
-  const isWsMember = await MeetingModel.isWorkspaceMember(
-    meeting.workspaceId,
-    userId
-  )
-  if (isWsMember) {
-    return { isWorkspaceMember: true }
+  ids.delete(actingUserId)
+  const targetIds = Array.from(ids)
+
+  const outsiders: string[] = []
+  for (const id of targetIds) {
+    if (!(await MeetingModel.isWorkspaceMember(workspaceId, id))) outsiders.push(id)
   }
-  const isInvited = await MeetingModel.isInvitedParticipant(meeting.id, userId)
-  if (isInvited) {
-    return { isWorkspaceMember: false }
+
+  if (outsiders.length > 0) {
+    const rows = await Promise.all(outsiders.map((id) => UserModel.findById(id)))
+    const users = rows
+      .filter((r): r is NonNullable<typeof r> => Boolean(r))
+      .map((r) => ({ userId: r.id, name: r.name, email: r.email }))
+
+    if (!input.addToWorkspace) {
+      throw new HttpError(
+        409,
+        `${users.map((u) => u.name || u.email).join(', ')} ${users.length === 1 ? 'is' : 'are'} not in this workspace yet. Add them to the workspace first.`,
+        { code: 'NOT_IN_WORKSPACE', users }
+      )
+    }
+
+    await assertWorkspaceAdmin(workspaceId, actingUserId)
+    const ws = await WorkspaceModel.findById(workspaceId, actingUserId).catch(
+      () => null
+    )
+    for (const id of outsiders) {
+      await WorkspaceModel.upsertMember(workspaceId, id, 'member')
+    }
+    await cache.delByPrefix('workspaces:')
+    await cache.delByPrefix('folders:')
+    await NotificationService.notifyUsers({
+      recipientUserIds: outsiders,
+      actorUserId: actingUserId,
+      actorName: actingUserName,
+      workspaceId,
+      entityType: 'workspace',
+      entityId: workspaceId,
+      eventType: 'workspace.member_added',
+      title: `Added to "${ws?.name || 'workspace'}"`,
+      message: `${actingUserName} added you to "${ws?.name || 'the workspace'}" so you can join a meeting.`,
+      metadata: { workspaceRole: 'member' },
+    }).catch(() => {})
   }
-  throw new HttpError(403, 'You do not have access to this meeting.')
+
+  return targetIds
 }
 
 export const MeetingService = {
@@ -125,42 +158,22 @@ export const MeetingService = {
     actingUserId?: string
   ): Promise<PaginatedResponse<MeetingDto>> {
     const uid = requireUserId(actingUserId)
-    if (!workspaceId) {
-      throw new HttpError(400, 'workspaceId is required')
-    }
+    if (!workspaceId) throw new HttpError(400, 'workspaceId is required')
     await assertWorkspaceMember(workspaceId, uid)
     const { items, total } = await MeetingModel.findByWorkspace(workspaceId, params)
-
-    const enriched = await Promise.all(
-      items.map(async (m) => {
-        const savedRecording =
-          m.summaryStatus === 'ready'
-            ? await MeetingModel.findSavedRecordingForUser(m.id, uid).catch(() => null)
-            : null
-        return {
-          ...m,
-          currentUserIsWorkspaceMember: true,
-          savedRecording,
-        }
-      })
-    )
-
-    return buildPaginatedResponse(enriched, total, params.page, params.limit)
+    return buildPaginatedResponse(items, total, params.page, params.limit)
   },
 
   async getById(meetingId: string, actingUserId?: string): Promise<MeetingDto> {
     const uid = requireUserId(actingUserId)
     const meeting = await MeetingModel.findById(meetingId)
     if (!meeting) throw new HttpError(404, 'Meeting not found')
-    const { isWorkspaceMember } = await assertMeetingAccess(meeting, uid)
-    const savedRecording = isWorkspaceMember
-      ? await MeetingModel.findSavedRecordingForUser(meeting.id, uid).catch(() => null)
-      : null
-    return {
-      ...meeting,
-      currentUserIsWorkspaceMember: isWorkspaceMember,
-      savedRecording,
-    }
+    await assertWorkspaceMember(meeting.workspaceId, uid)
+    const { canAccess, recordings } = await MeetingRecordingService.listForAttendee(
+      meeting,
+      uid
+    )
+    return { ...meeting, canAccessRecordings: canAccess, recordings }
   },
 
   async create(
@@ -170,10 +183,20 @@ export const MeetingService = {
   ): Promise<MeetingDto> {
     const uid = requireUserId(hostId)
     const workspaceId = input.workspaceId?.trim()
-    if (!workspaceId) {
-      throw new HttpError(400, 'workspaceId is required')
-    }
+    if (!workspaceId) throw new HttpError(400, 'workspaceId is required')
     await assertWorkspaceMember(workspaceId, uid)
+
+    // Validate invitees (and add outsiders to the workspace) BEFORE creating the room
+    const invitees = await prepareInvitees({
+      workspaceId,
+      actingUserId: uid,
+      actingUserName: hostName,
+      input: {
+        userIds: input.invitedUserIds,
+        emails: input.invitedEmails,
+        addToWorkspace: input.addToWorkspace,
+      },
+    })
 
     const meetingId = generateSecureId('meet')
     const roomSuffix = generateSecureId('rm')
@@ -198,12 +221,6 @@ export const MeetingService = {
       hostName,
     })
 
-    const invitedIds = await resolveTargetUserIds({
-      userIds: input.invitedUserIds,
-      emails: input.invitedEmails,
-    })
-    const invitees = invitedIds.filter((id) => id !== uid)
-
     for (const targetId of invitees) {
       await MeetingModel.upsertParticipant({
         meetingId: meeting.id,
@@ -212,15 +229,6 @@ export const MeetingService = {
         invitedBy: uid,
         markJoined: false,
       })
-      if (input.addToWorkspace) {
-        await WorkspaceModel.upsertMember(workspaceId, targetId, 'member').catch(
-          () => {}
-        )
-      }
-    }
-
-    if (input.addToWorkspace && invitees.length > 0) {
-      await cache.delByPrefix('workspaces:')
     }
 
     if (invitees.length > 0) {
@@ -234,11 +242,7 @@ export const MeetingService = {
         eventType: 'meeting.invited',
         title: `Meeting invite: ${meeting.title}`,
         message: `${hostName} invited you to join "${meeting.title}".`,
-        metadata: {
-          meetingId: meeting.id,
-          meetingRef: meeting.ref,
-          roomUri: meeting.roomUri,
-        },
+        metadata: { meetingId: meeting.id, meetingRef: meeting.ref },
       }).catch(() => {})
     }
 
@@ -251,17 +255,10 @@ export const MeetingService = {
       eventType: 'meeting.started',
       title: `Live meeting: ${meeting.title}`,
       message: `${hostName} started "${meeting.title}".`,
-      metadata: {
-        meetingId: meeting.id,
-        meetingRef: meeting.ref,
-        roomUri: meeting.roomUri,
-      },
+      metadata: { meetingId: meeting.id, meetingRef: meeting.ref },
     }).catch(() => {})
 
-    return {
-      ...meeting,
-      currentUserIsWorkspaceMember: true,
-    }
+    return meeting
   },
 
   async issueJoinToken(
@@ -271,12 +268,12 @@ export const MeetingService = {
     const uid = requireUserId(actingUser.id)
     const meeting = await MeetingModel.findById(meetingId)
     if (!meeting) throw new HttpError(404, 'Meeting not found')
-    const { isWorkspaceMember } = await assertMeetingAccess(meeting, uid)
+    // Workspace membership is mandatory to join
+    await assertWorkspaceMember(meeting.workspaceId, uid)
 
     if (!meeting.isLive) {
       throw new HttpError(400, 'This meeting has already ended.')
     }
-
     if (!isLiveKitConfigured()) {
       throw new HttpError(
         503,
@@ -311,13 +308,10 @@ export const MeetingService = {
       isHost,
     })
 
-    const liveParticipants = await LiveKitAdmin.listParticipants(meeting.livekitRoomName)
-    const nextCount = Math.max(liveParticipants.length + 1, 1)
+    const live = await LiveKitAdmin.listParticipants(meeting.livekitRoomName)
+    const nextCount = Math.max(live.length + 1, 1)
     await MeetingModel.updateParticipantsCount(meeting.id, nextCount).catch(() => {})
-
-    if (nextCount > 1) {
-      cancelAutoEndTimer(meeting.id)
-    }
+    if (nextCount > 1) cancelAutoEndTimer(meeting.id)
 
     return {
       token: signed.token,
@@ -326,8 +320,6 @@ export const MeetingService = {
       participantIdentity: signed.identity,
       participantName: displayName,
       isHost,
-      isWorkspaceMember,
-      canRecord: isWorkspaceMember,
       livekitConfigured: true,
     }
   },
@@ -339,25 +331,20 @@ export const MeetingService = {
     const uid = requireUserId(actingUserId)
     const meeting = await MeetingModel.findById(meetingId)
     if (!meeting) throw new HttpError(404, 'Meeting not found')
-    await assertMeetingAccess(meeting, uid)
+    await assertWorkspaceMember(meeting.workspaceId, uid)
 
     if (!meeting.isLive) {
       return { success: true, autoEndScheduled: false, remainingCount: 0 }
     }
 
-    const liveParticipants = await LiveKitAdmin.listParticipants(meeting.livekitRoomName)
-    const remaining = liveParticipants.filter((p) => p.identity !== uid).length
+    const live = await LiveKitAdmin.listParticipants(meeting.livekitRoomName)
+    const remaining = live.filter((p) => p.identity !== uid).length
     await MeetingModel.updateParticipantsCount(meeting.id, remaining).catch(() => {})
 
     if (remaining <= 1) {
-      scheduleAutoEndIfLowParticipants(
-        meeting.id,
-        meeting.livekitRoomName,
-        remaining
-      )
+      scheduleAutoEndIfLowParticipants(meeting.id, meeting.livekitRoomName, remaining)
       return { success: true, autoEndScheduled: true, remainingCount: remaining }
     }
-
     return { success: true, autoEndScheduled: false, remainingCount: remaining }
   },
 
@@ -368,52 +355,40 @@ export const MeetingService = {
     const uid = requireUserId(actingUserId)
     const meeting = await MeetingModel.findById(meetingId)
     if (!meeting) throw new HttpError(404, 'Meeting not found')
-    await assertMeetingAccess(meeting, uid)
+    await assertWorkspaceMember(meeting.workspaceId, uid)
 
-    const [dbParticipants, liveParticipants] = await Promise.all([
-      MeetingModel.listParticipants(meeting.id, meeting.workspaceId),
+    const [dbParticipants, live] = await Promise.all([
+      MeetingModel.listParticipants(meeting.id),
       meeting.isLive
         ? LiveKitAdmin.listParticipants(meeting.livekitRoomName)
         : Promise.resolve([]),
     ])
-
-    const liveByIdentity = new Map(
-      liveParticipants.map((p) => [p.identity, p])
-    )
+    const liveByIdentity = new Map(live.map((p) => [p.identity, p]))
 
     const merged: MeetingParticipantDto[] = dbParticipants.map((p) => {
-      const live = liveByIdentity.get(p.userId)
-      const audioTrack = live?.tracks?.find((t) => t.type === 0)
+      const lp = liveByIdentity.get(p.userId)
+      const audioTrack = lp?.tracks?.find((t) => t.type === 0)
       return {
         ...p,
-        isOnline: Boolean(live),
+        isOnline: Boolean(lp),
         isMuted: audioTrack ? Boolean(audioTrack.muted) : undefined,
       }
     })
 
-    const existingIds = new Set(merged.map((p) => p.userId))
-    for (const lp of liveParticipants) {
-      if (!existingIds.has(lp.identity)) {
-        const isWs = await MeetingModel.isWorkspaceMember(
-          meeting.workspaceId,
-          lp.identity
-        )
-        merged.push({
-          userId: lp.identity,
-          name: lp.name || 'Guest',
-          email: '',
-          avatar: '',
-          role: lp.identity === meeting.host.id ? 'host' : 'participant',
-          isWorkspaceMember: isWs,
-          isOnline: true,
-        })
-      }
+    const known = new Set(merged.map((p) => p.userId))
+    for (const lp of live) {
+      if (known.has(lp.identity)) continue
+      merged.push({
+        userId: lp.identity,
+        name: lp.name || 'Member',
+        email: '',
+        avatar: '',
+        role: lp.identity === meeting.host.id ? 'host' : 'participant',
+        isOnline: true,
+      })
     }
 
-    return {
-      participants: merged,
-      onlineCount: liveParticipants.length,
-    }
+    return { participants: merged, onlineCount: live.length }
   },
 
   async inviteParticipants(
@@ -421,22 +396,23 @@ export const MeetingService = {
     input: InviteMeetingParticipantsInput,
     actingUserId?: string,
     actingUserName = 'Teammate'
-  ): Promise<{
-    invitedCount: number
-    addedToWorkspaceCount: number
-    participants: MeetingParticipantDto[]
-  }> {
+  ): Promise<{ invitedCount: number; participants: MeetingParticipantDto[] }> {
     const uid = requireUserId(actingUserId)
     const meeting = await MeetingModel.findById(meetingId)
     if (!meeting) throw new HttpError(404, 'Meeting not found')
-    await assertMeetingAccess(meeting, uid)
+    if (!meeting.isLive) throw new HttpError(400, 'This meeting has already ended.')
+    await assertWorkspaceMember(meeting.workspaceId, uid)
 
-    const targetIds = (await resolveTargetUserIds(input)).filter((id) => id !== uid)
+    const targetIds = await prepareInvitees({
+      workspaceId: meeting.workspaceId,
+      actingUserId: uid,
+      actingUserName,
+      input,
+    })
     if (targetIds.length === 0) {
       throw new HttpError(400, 'No valid users found to invite.')
     }
 
-    let addedToWorkspaceCount = 0
     for (const targetId of targetIds) {
       await MeetingModel.upsertParticipant({
         meetingId: meeting.id,
@@ -445,21 +421,6 @@ export const MeetingService = {
         invitedBy: uid,
         markJoined: false,
       })
-
-      if (input.addToWorkspace) {
-        const alreadyMember = await MeetingModel.isWorkspaceMember(
-          meeting.workspaceId,
-          targetId
-        )
-        if (!alreadyMember) {
-          await WorkspaceModel.upsertMember(meeting.workspaceId, targetId, 'member')
-          addedToWorkspaceCount++
-        }
-      }
-    }
-
-    if (addedToWorkspaceCount > 0) {
-      await cache.delByPrefix('workspaces:')
     }
 
     await NotificationService.notifyUsers({
@@ -471,58 +432,12 @@ export const MeetingService = {
       entityId: meeting.id,
       eventType: 'meeting.invited',
       title: `Invited to meeting: ${meeting.title}`,
-      message: `${actingUserName} added you to "${meeting.title}". Click to join now.`,
-      metadata: {
-        meetingId: meeting.id,
-        meetingRef: meeting.ref,
-        roomUri: meeting.roomUri,
-      },
+      message: `${actingUserName} invited you to "${meeting.title}". Click to join now.`,
+      metadata: { meetingId: meeting.id, meetingRef: meeting.ref },
     }).catch(() => {})
 
     const { participants } = await this.listParticipants(meeting.id, uid)
-    return {
-      invitedCount: targetIds.length,
-      addedToWorkspaceCount,
-      participants,
-    }
-  },
-
-  async addParticipantToWorkspace(
-    meetingId: string,
-    targetUserId: string,
-    actingUserId?: string,
-    actingUserName = 'Workspace Admin'
-  ): Promise<{ success: boolean; participants: MeetingParticipantDto[] }> {
-    const uid = requireUserId(actingUserId)
-    const meeting = await MeetingModel.findById(meetingId)
-    if (!meeting) throw new HttpError(404, 'Meeting not found')
-
-    // Host or workspace member/admin can add an invited meeting participant to the workspace
-    if (meeting.host.id !== uid) {
-      await assertWorkspaceMember(meeting.workspaceId, uid)
-    }
-
-    await WorkspaceModel.upsertMember(meeting.workspaceId, targetUserId, 'member')
-    await cache.delByPrefix('workspaces:')
-
-    const ws = await WorkspaceModel.findById(meeting.workspaceId, uid).catch(
-      () => null
-    )
-    await NotificationService.notifyUsers({
-      recipientUserIds: [targetUserId],
-      actorUserId: uid,
-      actorName: actingUserName,
-      workspaceId: meeting.workspaceId,
-      entityType: 'workspace',
-      entityId: meeting.workspaceId,
-      eventType: 'workspace.member_added',
-      title: `Added to "${ws?.name || 'workspace'}"`,
-      message: `${actingUserName} added you to "${ws?.name || 'the workspace'}" from meeting "${meeting.title}".`,
-      metadata: { workspaceRole: 'member', meetingId: meeting.id },
-    }).catch(() => {})
-
-    const { participants } = await this.listParticipants(meeting.id, uid)
-    return { success: true, participants }
+    return { invitedCount: targetIds.length, participants }
   },
 
   async muteParticipant(
@@ -534,9 +449,7 @@ export const MeetingService = {
     const uid = requireUserId(actingUserId)
     const meeting = await MeetingModel.findById(meetingId)
     if (!meeting) throw new HttpError(404, 'Meeting not found')
-    if (meeting.host.id !== uid) {
-      await assertWorkspaceAdmin(meeting.workspaceId, uid)
-    }
+    if (meeting.host.id !== uid) await assertWorkspaceAdmin(meeting.workspaceId, uid)
 
     const mutedTracks = await LiveKitAdmin.muteAllAudioTracks(
       meeting.livekitRoomName,
@@ -554,13 +467,10 @@ export const MeetingService = {
     const uid = requireUserId(actingUserId)
     const meeting = await MeetingModel.findById(meetingId)
     if (!meeting) throw new HttpError(404, 'Meeting not found')
-    if (meeting.host.id !== uid) {
-      await assertWorkspaceAdmin(meeting.workspaceId, uid)
-    }
+    if (meeting.host.id !== uid) await assertWorkspaceAdmin(meeting.workspaceId, uid)
     if (identity === meeting.host.id) {
       throw new HttpError(400, 'Cannot remove the meeting host.')
     }
-
     await LiveKitAdmin.removeParticipant(meeting.livekitRoomName, identity)
     return { success: true }
   },
@@ -569,9 +479,7 @@ export const MeetingService = {
     const uid = requireUserId(actingUserId)
     const meeting = await MeetingModel.findById(meetingId)
     if (!meeting) throw new HttpError(404, 'Meeting not found')
-    if (meeting.host.id !== uid) {
-      await assertWorkspaceAdmin(meeting.workspaceId, uid)
-    }
+    if (meeting.host.id !== uid) await assertWorkspaceAdmin(meeting.workspaceId, uid)
 
     cancelAutoEndTimer(meetingId)
     await LiveKitAdmin.deleteRoom(meeting.livekitRoomName)
@@ -602,10 +510,8 @@ export const MeetingService = {
             markJoined: true,
           }).catch(() => {})
         }
-        if (count > 1) {
-          cancelAutoEndTimer(meeting.id)
-        }
-      } else if (event.event === 'participant_left' && count <= 1) {
+        if (count > 1) cancelAutoEndTimer(meeting.id)
+      } else if (count <= 1) {
         scheduleAutoEndIfLowParticipants(meeting.id, roomName, count)
       }
     } else if (event.event === 'room_finished') {

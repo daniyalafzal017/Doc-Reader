@@ -64,6 +64,18 @@ export const AiController = {
     res.json(analysis)
   }),
 
+  translateDocumentSummary: asyncHandler(async (req: Request, res: Response) => {
+    const fileId = String(req.params.fileId || '')
+    const body = (req.body || {}) as { language?: string; aiConfigId?: string }
+    const result = await AiAnalysisService.translateDocumentSummary(
+      fileId,
+      body.language || '',
+      req.user?.id,
+      body.aiConfigId
+    )
+    res.json(result)
+  }),
+
   ragQuery: asyncHandler(async (req: Request, res: Response) => {
     const result = await RagService.query(
       req.body as RagQueryInput,

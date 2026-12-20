@@ -8,6 +8,7 @@ import {
   createChatSessionBodySchema,
   listChatSessionsQuerySchema,
   ragQueryBodySchema,
+  translateDocumentSummaryBodySchema,
 } from './ai.validation.js'
 
 export const aiRouter = Router()
@@ -26,6 +27,12 @@ aiRouter.post(
   requireAuth,
   validate({ body: analyzeDocumentBodySchema }),
   AiController.analyzeDocument
+)
+aiRouter.post(
+  '/documents/:fileId/translate-summary',
+  requireAuth,
+  validate({ body: translateDocumentSummaryBodySchema }),
+  AiController.translateDocumentSummary
 )
 aiRouter.post(
   '/rag/query',

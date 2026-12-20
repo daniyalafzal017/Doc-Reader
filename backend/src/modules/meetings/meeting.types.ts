@@ -1,4 +1,5 @@
 export type MeetingSummaryStatus = 'idle' | 'processing' | 'ready' | 'failed'
+export type MeetingRecordingStatus = 'processing' | 'ready' | 'failed'
 
 export interface MeetingActionItem {
   task: string
@@ -23,21 +24,28 @@ export interface MeetingParticipantDto {
   email: string
   avatar: string
   role: 'host' | 'participant'
-  isWorkspaceMember: boolean
   isOnline: boolean
   isMuted?: boolean
   joinedAt?: string | null
   invitedAt?: string | null
 }
 
-export interface MeetingSavedRecordingRef {
-  documentId: string
-  documentRef: string
-  folderId: string
-  folderRef: string
-  workspaceId: string
-  workspaceRef: string
-  fileName: string
+export interface MeetingRecordingDto {
+  id: string
+  meetingId: string
+  recordedById: string | null
+  recordedByName: string
+  status: MeetingRecordingStatus
+  mimeType: string
+  sizeBytes: number
+  durationSeconds: number
+  detectedLanguage: string | null
+  summaryMarkdown: string | null
+  summaryData: MeetingSummaryData | null
+  transcript: string | null
+  errorMessage: string | null
+  createdAt: string
+  downloadUrl?: string
 }
 
 export interface MeetingDto {
@@ -62,11 +70,12 @@ export interface MeetingDto {
   detectedLanguage?: string | null
   summaryMarkdown?: string | null
   summaryData?: MeetingSummaryData | null
-  transcript?: string | null
   summaryUpdatedAt?: string | null
   livekitConfigured?: boolean
-  currentUserIsWorkspaceMember?: boolean
-  savedRecording?: MeetingSavedRecordingRef | null
+  recordingsCount?: number
+  /** Only present for people who attended the meeting. */
+  recordings?: MeetingRecordingDto[]
+  canAccessRecordings?: boolean
 }
 
 export interface MeetingJoinTokenDto {
@@ -76,8 +85,6 @@ export interface MeetingJoinTokenDto {
   participantIdentity: string
   participantName: string
   isHost: boolean
-  isWorkspaceMember: boolean
-  canRecord: boolean
   livekitConfigured: boolean
 }
 

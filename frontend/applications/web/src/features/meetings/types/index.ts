@@ -1,4 +1,5 @@
 export type MeetingSummaryStatus = 'idle' | 'processing' | 'ready' | 'failed'
+export type MeetingRecordingStatus = 'processing' | 'ready' | 'failed'
 
 export interface MeetingActionItem {
   task: string
@@ -23,21 +24,28 @@ export interface MeetingParticipant {
   email: string
   avatar: string
   role: 'host' | 'participant'
-  isWorkspaceMember: boolean
   isOnline: boolean
   isMuted?: boolean
   joinedAt?: string | null
   invitedAt?: string | null
 }
 
-export interface MeetingSavedRecordingRef {
-  documentId: string
-  documentRef: string
-  folderId: string
-  folderRef: string
-  workspaceId: string
-  workspaceRef: string
-  fileName: string
+export interface MeetingRecording {
+  id: string
+  meetingId: string
+  recordedById: string | null
+  recordedByName: string
+  status: MeetingRecordingStatus
+  mimeType: string
+  sizeBytes: number
+  durationSeconds: number
+  detectedLanguage: string | null
+  summaryMarkdown: string | null
+  summaryData: MeetingSummaryData | null
+  transcript: string | null
+  errorMessage: string | null
+  createdAt: string
+  downloadUrl?: string
 }
 
 export interface MeetingSession {
@@ -49,7 +57,6 @@ export interface MeetingSession {
   roomUri: string
   livekitRoomName?: string
   isLive: boolean
-  scheduledAt?: string
   endedAt?: string | null
   host: {
     id: string
@@ -63,11 +70,11 @@ export interface MeetingSession {
   detectedLanguage?: string | null
   summaryMarkdown?: string | null
   summaryData?: MeetingSummaryData | null
-  transcript?: string | null
   summaryUpdatedAt?: string | null
   livekitConfigured?: boolean
-  currentUserIsWorkspaceMember?: boolean
-  savedRecording?: MeetingSavedRecordingRef | null
+  recordingsCount?: number
+  recordings?: MeetingRecording[]
+  canAccessRecordings?: boolean
 }
 
 export interface MeetingJoinToken {
@@ -77,8 +84,6 @@ export interface MeetingJoinToken {
   participantIdentity: string
   participantName: string
   isHost: boolean
-  isWorkspaceMember: boolean
-  canRecord: boolean
   livekitConfigured: boolean
 }
 
@@ -96,4 +101,21 @@ export interface MeetingLiveChatMessage {
   senderName: string
   text: string
   timestamp: number
+  isLocal?: boolean
+}
+
+/** Returned (HTTP 409) when invitees are not yet members of the meeting's workspace. */
+export interface NotInWorkspaceUser {
+  userId: string
+  name: string
+  email: string
+}
+
+export function getNotInWorkspaceUsers(err: unknown): NotInWorkspaceUser[] | null {
+  const details = (err as { details?: { code?: string; users?: NotInWorkspaceUser[] } })
+    ?.details
+  if (details?.code === 'NOT_IN_WORKSPACE' && Array.isArray(details.users)) {
+    return details.users
+  }
+  return null
 }

@@ -8,6 +8,7 @@ import { useAuthStore } from '../../../store/useAuthStore'
 import { queryKeys } from '../../../config/queryKeys'
 import { meetingService } from '../services/meetingService'
 import type { PaginationQueryParams } from '../../../types/models'
+import type { CreateMeetingPayload } from '../types'
 
 export const useMeetings = (
   workspaceId?: string,
@@ -21,23 +22,13 @@ export const useMeetings = (
     queryFn: () => meetingService.getMeetings(workspaceId!, params),
     enabled: isAuthenticated && Boolean(workspaceId),
     placeholderData: keepPreviousData,
+    refetchInterval: 15_000,
   })
 
   const startMeetingMutation = useMutation({
-    mutationFn: (input?: {
-      title?: string
-      invitedUserIds?: string[]
-      invitedEmails?: string[]
-      addToWorkspace?: boolean
-    }) => {
+    mutationFn: (input: Omit<CreateMeetingPayload, 'workspaceId'>) => {
       if (!workspaceId) throw new Error('No workspace selected')
-      return meetingService.startLiveRoom(
-        workspaceId,
-        input?.title || 'Live Workspace Huddle',
-        input?.invitedUserIds,
-        input?.invitedEmails,
-        input?.addToWorkspace
-      )
+      return meetingService.startLiveRoom({ ...input, workspaceId })
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.meetings.listAll(workspaceId) })
@@ -65,13 +56,22 @@ export const useMeetingDetail = (meetingId?: string) => {
     queryFn: () => meetingService.getMeetingById(meetingId!),
     enabled: isAuthenticated && Boolean(meetingId),
     retry: false,
+    // Poll while the meeting is live or while a recording is still being transcribed/summarized
+    refetchInterval: (query) => {
+      const m = query.state.data
+      if (!m) return false
+      const processing = m.recordings?.some((r) => r.status === 'processing')
+      return m.isLive || processing ? 5000 : false
+    },
   })
 
+  const participantsKey = ['meetings', 'participants', meetingId || ''] as const
+
   const participantsQuery = useQuery({
-    queryKey: ['meetings', 'participants', meetingId || ''] as const,
+    queryKey: participantsKey,
     queryFn: () => meetingService.listParticipants(meetingId!),
     enabled: isAuthenticated && Boolean(meetingId),
-    refetchInterval: detailQuery.data?.isLive ? 10_000 : false,
+    refetchInterval: detailQuery.data?.isLive ? 8000 : false,
   })
 
   const inviteMutation = useMutation({
@@ -84,23 +84,7 @@ export const useMeetingDetail = (meetingId?: string) => {
       return meetingService.inviteParticipants(meetingId, payload)
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ['meetings', 'participants', meetingId || ''],
-      })
-      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
-      queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all() })
-    },
-  })
-
-  const addToWorkspaceMutation = useMutation({
-    mutationFn: (userId: string) => {
-      if (!meetingId) throw new Error('No meeting selected')
-      return meetingService.addParticipantToWorkspace(meetingId, userId)
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ['meetings', 'participants', meetingId || ''],
-      })
+      queryClient.invalidateQueries({ queryKey: participantsKey })
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all() })
     },
@@ -122,11 +106,7 @@ export const useMeetingDetail = (meetingId?: string) => {
       if (!meetingId) throw new Error('No meeting selected')
       return meetingService.muteParticipant(meetingId, identity, muted ?? true)
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ['meetings', 'participants', meetingId || ''],
-      })
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: participantsKey }),
   })
 
   const removeParticipantMutation = useMutation({
@@ -134,44 +114,36 @@ export const useMeetingDetail = (meetingId?: string) => {
       if (!meetingId) throw new Error('No meeting selected')
       return meetingService.removeParticipant(meetingId, identity)
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ['meetings', 'participants', meetingId || ''],
-      })
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: participantsKey }),
   })
 
-  const uploadAudioSummaryMutation = useMutation({
+  const uploadRecordingMutation = useMutation({
     mutationFn: (params: {
-      audioFile: File | Blob
+      audio: File | Blob
       filename?: string
+      durationSeconds?: number
       outputLanguage?: string
-      configId?: string | null
     }) => {
       if (!meetingId) throw new Error('No meeting selected')
-      return meetingService.uploadAudioForSummary(meetingId, params.audioFile, {
-        filename: params.filename,
-        outputLanguage: params.outputLanguage,
-        configId: params.configId,
-      })
+      return meetingService.uploadRecording(meetingId, params.audio, params)
     },
-    onSuccess: (updated) => {
-      queryClient.setQueryData(queryKeys.meetings.detail(meetingId), updated)
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.meetings.detail(meetingId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.meetings.all() })
-      queryClient.invalidateQueries({ queryKey: queryKeys.folders.all() })
-      queryClient.invalidateQueries({ queryKey: queryKeys.documents.all() })
-      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() })
-      queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all() })
     },
   })
 
   const regenerateSummaryMutation = useMutation({
-    mutationFn: (options?: { outputLanguage?: string; configId?: string | null }) => {
+    mutationFn: (params: { recordingId: string; outputLanguage?: string }) => {
       if (!meetingId) throw new Error('No meeting selected')
-      return meetingService.regenerateSummary(meetingId, options)
+      return meetingService.regenerateRecordingSummary(
+        meetingId,
+        params.recordingId,
+        { outputLanguage: params.outputLanguage }
+      )
     },
-    onSuccess: (updated) => {
-      queryClient.setQueryData(queryKeys.meetings.detail(meetingId), updated)
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.meetings.detail(meetingId) })
     },
   })
 
@@ -182,17 +154,13 @@ export const useMeetingDetail = (meetingId?: string) => {
     error: detailQuery.error,
     participants: participantsQuery.data?.participants || [],
     onlineCount: participantsQuery.data?.onlineCount || 0,
-    refetchParticipants: participantsQuery.refetch,
     inviteParticipants: inviteMutation.mutateAsync,
     isInviting: inviteMutation.isPending,
-    addParticipantToWorkspace: addToWorkspaceMutation.mutateAsync,
-    isAddingToWorkspace: addToWorkspaceMutation.isPending,
     leaveMeeting: leaveMutation.mutateAsync,
-    isLeaving: leaveMutation.isPending,
     muteParticipant: muteMutation.mutateAsync,
     removeParticipant: removeParticipantMutation.mutateAsync,
-    uploadAudioSummary: uploadAudioSummaryMutation.mutateAsync,
-    isSummarizingAudio: uploadAudioSummaryMutation.isPending,
+    uploadRecording: uploadRecordingMutation.mutateAsync,
+    isUploadingRecording: uploadRecordingMutation.isPending,
     regenerateSummary: regenerateSummaryMutation.mutateAsync,
     isRegeneratingSummary: regenerateSummaryMutation.isPending,
   }

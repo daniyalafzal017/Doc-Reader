@@ -131,6 +131,11 @@ export const meetingTools: AgentToolHandler[] = [
           items: { type: 'string' },
           description: 'List of user IDs to invite.',
         },
+        addToWorkspace: {
+          type: 'boolean',
+          description:
+            'Set true to add invitees who are not yet in the workspace (workspace admins only). Everyone in a meeting must belong to its workspace.',
+        },
       },
       required: ['meetingId'],
     },
@@ -141,7 +146,7 @@ export const meetingTools: AgentToolHandler[] = [
       const userIds = Array.isArray(args.userIds) ? args.userIds.map(String) : undefined
       const res = await MeetingService.inviteParticipants(
         meetingId,
-        { emails, userIds },
+        { emails, userIds, addToWorkspace: args.addToWorkspace === true },
         ctx.userId,
         ctx.userName
       )

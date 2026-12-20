@@ -312,3 +312,28 @@ CREATE TABLE IF NOT EXISTS meeting_participants (
 
 CREATE INDEX IF NOT EXISTS idx_meeting_participants_user
   ON meeting_participants(user_id, created_at DESC);
+
+-- Dedicated table for meeting audio recordings + AI summaries.
+-- Access is limited to people who actually attended the meeting (see meeting_participants.joined_at).
+CREATE TABLE IF NOT EXISTS meeting_recordings (
+  id TEXT PRIMARY KEY,
+  meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL,
+  recorded_by TEXT,
+  storage_bucket TEXT,
+  storage_key TEXT,
+  mime_type TEXT NOT NULL DEFAULT 'audio/webm',
+  size_bytes BIGINT NOT NULL DEFAULT 0,
+  duration_seconds INT NOT NULL DEFAULT 0,
+  transcript TEXT,
+  detected_language TEXT,
+  summary_markdown TEXT,
+  summary_data JSONB,
+  status TEXT NOT NULL DEFAULT 'processing',
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_meeting_recordings_meeting
+  ON meeting_recordings(meeting_id, created_at DESC);

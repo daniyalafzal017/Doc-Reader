@@ -6,9 +6,11 @@ import {
   FileSearch,
   FileText,
   Film,
+  Globe,
   Image as ImageIcon,
   Layers,
   ListChecks,
+  Loader2,
   RefreshCw,
   ScanText,
   Sparkles,
@@ -17,7 +19,11 @@ import {
 } from 'lucide-react'
 import { MarkdownViewer, Spinner, ThemeButton } from '@packages/library'
 import { useOcrProgressStore } from '../../../store/useOcrProgressStore'
-import { useAnalyzeDocument, useDocumentAiAnalysis } from '../hooks/useDocumentAi'
+import {
+  useAnalyzeDocument,
+  useDocumentAiAnalysis,
+  useTranslatedDocumentSummary,
+} from '../hooks/useDocumentAi'
 import type { AiPipelineType, DocumentAiAnalysis } from '../types'
 import { getMediaProcessingLabels } from '../utils/processingLabels'
 
@@ -31,6 +37,23 @@ interface DocumentAiInsightsPanelProps {
 }
 
 type InsightsTab = 'overview' | 'extracted' | 'structure' | 'media'
+
+const SUMMARY_LANGUAGES = [
+  { value: '', label: 'Original Language' },
+  { value: 'English', label: 'English' },
+  { value: 'Arabic', label: 'Arabic (العربية)' },
+  { value: 'Urdu', label: 'Urdu (اردو)' },
+  { value: 'Hindi', label: 'Hindi (हिन्दी)' },
+  { value: 'German', label: 'German (Deutsch)' },
+  { value: 'French', label: 'French (Français)' },
+  { value: 'Chinese', label: 'Chinese (中文)' },
+  { value: 'Spanish', label: 'Spanish (Español)' },
+  { value: 'Turkish', label: 'Turkish (Türkçe)' },
+  { value: 'Japanese', label: 'Japanese (日本語)' },
+  { value: 'Portuguese', label: 'Portuguese (Português)' },
+  { value: 'Russian', label: 'Russian (Русский)' },
+  { value: 'Korean', label: 'Korean (한국어)' },
+]
 
 const PIPELINE_LABEL: Record<AiPipelineType, string> = {
   image: 'Image Vision + OCR',
@@ -81,7 +104,29 @@ export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
   const liveProgress = useOcrProgressStore((s) => s.progressByDocId[fileId])
 
   const [activeTab, setActiveTab] = useState<InsightsTab>('overview')
+  const [selectedLanguage, setSelectedLanguage] = useState('')
   const [copiedExtracted, setCopiedExtracted] = useState(false)
+
+  const translationQuery = useTranslatedDocumentSummary(
+    fileId,
+    selectedLanguage,
+    analysis?.status === 'completed'
+  )
+
+  const displayedExplanation =
+    selectedLanguage && translationQuery.data?.explanation
+      ? translationQuery.data.explanation
+      : analysis?.explanation || ''
+  const displayedSummary =
+    selectedLanguage && translationQuery.data?.summary
+      ? translationQuery.data.summary
+      : analysis?.summary || ''
+  const displayedKeyPoints =
+    selectedLanguage && translationQuery.data?.keyPoints
+      ? translationQuery.data.keyPoints
+      : analysis?.keyPoints || []
+  const textDir: 'rtl' | 'ltr' =
+    selectedLanguage && translationQuery.data?.dir === 'rtl' ? 'rtl' : 'ltr'
 
   const handleTriggerAnalyze = async (force = false) => {
     try {
@@ -279,20 +324,44 @@ export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
           )}
         </div>
 
-        {canAnalyze && analysis && analysis.status !== 'not_analyzed' && (
-          <ThemeButton
-            type="button"
-            variant="outline"
-            size="sm"
-            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            isLoading={analyzeMutation.isPending}
-            loadingText="Analyzing..."
-            onClick={() => void handleTriggerAnalyze(true)}
-            className="shrink-0"
-          >
-            Re-analyze
-          </ThemeButton>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {analysis && analysis.status === 'completed' && (
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 h-8">
+              <Globe className="h-3.5 w-3.5 text-primary shrink-0" />
+              <select
+                value={selectedLanguage}
+                onChange={(e) => setSelectedLanguage(e.target.value)}
+                aria-label="Summary language"
+                className="bg-transparent text-xs font-medium text-foreground focus:outline-none cursor-pointer pr-1"
+              >
+                {SUMMARY_LANGUAGES.map((lang) => (
+                  <option
+                    key={lang.value || 'original'}
+                    value={lang.value}
+                    className="bg-card text-foreground"
+                  >
+                    {lang.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {canAnalyze && analysis && analysis.status !== 'not_analyzed' && (
+            <ThemeButton
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              isLoading={analyzeMutation.isPending}
+              loadingText="Analyzing..."
+              onClick={() => void handleTriggerAnalyze(true)}
+              className="shrink-0"
+            >
+              Re-analyze
+            </ThemeButton>
+          )}
+        </div>
       </div>
 
       {pendingOrEmpty ? (
@@ -351,47 +420,93 @@ export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
           {/* Overview Tab */}
           {resolvedTab === 'overview' && (
             <div className="space-y-4">
-              {analysis.explanation && (
-                <div className="p-4 rounded-xl bg-muted/40 border border-border/70 space-y-1.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-primary">
-                    What This File Is About
-                  </h3>
-                  <MarkdownViewer content={analysis.explanation} compact />
+              {selectedLanguage && translationQuery.isFetching && (
+                <div className="rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 flex items-center gap-2 text-xs text-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-primary shrink-0" />
+                  <span>
+                    Translating summary to <strong>{selectedLanguage}</strong>...
+                  </span>
                 </div>
               )}
 
-              {analysis.summary && (
-                <div className="space-y-1.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Executive Summary
-                  </h3>
-                  <MarkdownViewer
-                    content={analysis.summary}
-                    compact
-                    className="text-muted-foreground"
-                  />
+              {selectedLanguage && translationQuery.isError && (
+                <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-destructive">
+                  <span>
+                    {translationQuery.error instanceof Error
+                      ? translationQuery.error.message
+                      : `Failed to translate summary to ${selectedLanguage}.`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLanguage('')}
+                    className="underline font-semibold shrink-0"
+                  >
+                    Show Original
+                  </button>
                 </div>
               )}
 
-              {analysis.keyPoints?.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <ListChecks className="h-3.5 w-3.5 text-primary" />
-                    Key Information
-                  </h3>
-                  <ul className="space-y-1.5">
-                    {analysis.keyPoints.map((pt, i) => (
-                      <li
-                        key={`${i}-${pt.slice(0, 20)}`}
-                        className="flex items-start gap-2 text-xs sm:text-sm text-foreground bg-muted/25 px-3 py-2 rounded-lg border border-border/40"
-                      >
-                        <span className="text-primary font-bold shrink-0">•</span>
-                        <span className="leading-relaxed">{pt}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              {selectedLanguage &&
+                translationQuery.data &&
+                !translationQuery.isFetching && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5 text-[11px] text-primary">
+                    <span className="inline-flex items-center gap-1.5 font-medium">
+                      <Globe className="h-3.5 w-3.5" />
+                      Viewing summary in <strong>{translationQuery.data.language}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLanguage('')}
+                      className="font-semibold hover:underline"
+                    >
+                      Show Original
+                    </button>
+                  </div>
+                )}
+
+              <div dir={textDir} className="space-y-4">
+                {displayedExplanation && (
+                  <div className="p-4 rounded-xl bg-muted/40 border border-border/70 space-y-1.5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-primary">
+                      What This File Is About
+                    </h3>
+                    <MarkdownViewer content={displayedExplanation} compact />
+                  </div>
+                )}
+
+                {displayedSummary && (
+                  <div className="space-y-1.5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Executive Summary
+                    </h3>
+                    <MarkdownViewer
+                      content={displayedSummary}
+                      compact
+                      className="text-muted-foreground"
+                    />
+                  </div>
+                )}
+
+                {displayedKeyPoints.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                      <ListChecks className="h-3.5 w-3.5 text-primary" />
+                      Key Information
+                    </h3>
+                    <ul className="space-y-1.5">
+                      {displayedKeyPoints.map((pt, i) => (
+                        <li
+                          key={`${i}-${pt.slice(0, 20)}`}
+                          className="flex items-start gap-2 text-xs sm:text-sm text-foreground bg-muted/25 px-3 py-2 rounded-lg border border-border/40"
+                        >
+                          <span className="text-primary font-bold shrink-0">•</span>
+                          <span className="leading-relaxed">{pt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
 
               {(analysis.entities?.length > 0 || analysis.tags?.length > 0) && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
