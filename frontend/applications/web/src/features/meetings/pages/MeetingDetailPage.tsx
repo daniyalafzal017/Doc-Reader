@@ -120,7 +120,7 @@ export const MeetingDetailPage: FC = () => {
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in-0 duration-300 max-w-6xl">
+    <div className="w-full space-y-6 animate-in fade-in-0 duration-300">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/50">
         <div className="space-y-2 min-w-0">
@@ -195,8 +195,8 @@ export const MeetingDetailPage: FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-8">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-8 2xl:col-span-9 min-w-0">
           <MeetingRecordingsPanel
             meetingTitle={meeting.title}
             recordings={meeting.recordings || []}
@@ -210,7 +210,7 @@ export const MeetingDetailPage: FC = () => {
           />
         </div>
 
-        <div className="lg:col-span-4 space-y-4">
+        <div className="xl:col-span-4 2xl:col-span-3 space-y-4">
           {/* Host */}
           <div
             onClick={() => navigate(appRoutes.user(meeting.host.ref || meeting.host.id))}

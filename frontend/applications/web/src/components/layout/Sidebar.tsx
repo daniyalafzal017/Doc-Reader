@@ -447,28 +447,17 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
                           : 'border-border/60 bg-muted/40 hover:bg-muted/70 hover:border-border'
                       )}
                     >
-                      <AccordionTrigger className="px-3 py-2.5 hover:bg-muted/40 transition-colors">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                      <AccordionTrigger className="w-full px-3 py-2.5 hover:bg-muted/40 transition-colors cursor-pointer">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <WorkspaceEmblem
                             name={ws.name}
                             avatar={ws.avatar}
                             iconName={ws.iconName}
                             size="sm"
                             active={isWsCurrent}
-                            title={`Open ${ws.name}`}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleSelectWorkspace(ws.id)
-                            }}
                           />
                           <div className="flex flex-col min-w-0 text-left">
-                            <span
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleSelectWorkspace(ws.id)
-                              }}
-                              className="text-xs font-bold truncate transition-colors text-foreground hover:underline cursor-pointer"
-                            >
+                            <span className="text-xs font-bold truncate transition-colors text-foreground">
                               {ws.name}
                             </span>
                             <span className="text-[10px] text-muted-foreground truncate">

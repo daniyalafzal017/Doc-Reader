@@ -2,6 +2,8 @@ import { useState, type FC, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Calendar,
+  ChevronDown,
+  Clock,
   FileAudio,
   Globe,
   Plus,
@@ -26,6 +28,7 @@ import {
 } from '@packages/library'
 import { useMeetings } from '../hooks/useMeetings'
 import { useWorkspaceMembers, useWorkspaces } from '../../workspace/hooks/useWorkspace'
+import { WorkspaceEmblem } from '../../workspace/components/WorkspaceEmblem'
 import { PaginationControls } from '../../../components/common/PaginationControls'
 import { appRoutes } from '../../../utils/routes'
 import { getNotInWorkspaceUsers, type NotInWorkspaceUser } from '../types'
@@ -46,7 +49,7 @@ export const MeetingsPage: FC = () => {
     isFetching,
     startLiveMeeting,
     isStarting,
-  } = useMeetings(workspace?.id, { page, limit: 12 })
+  } = useMeetings(workspace?.id, { page, limit: 15 })
 
   const [showCreateDialog, setShowCreateDialog] = useState(false)
   const [meetingTitle, setMeetingTitle] = useState('')
@@ -113,49 +116,77 @@ export const MeetingsPage: FC = () => {
     void submitCreate(false)
   }
 
+  const liveMeetings = meetings.filter((m) => m.isLive)
+  const pastMeetings = meetings.filter((m) => !m.isLive)
+
   return (
-    <div className="space-y-8 animate-in fade-in-0 duration-300">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/40">
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground mb-1">
-            <Video className="h-3.5 w-3.5 text-primary" />
+    <div className="w-full space-y-6 animate-in fade-in-0 duration-300">
+      {/* Header + Clear Workspace Switcher */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-border/50">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
+            <Video className="h-3.5 w-3.5" />
             <span>Workspace Meetings</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
             Meetings &amp; Huddles
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Full-screen LiveKit rooms, automatic audio recording, and multilingual AI summaries for{' '}
-            <span className="text-foreground font-medium">
-              {workspace?.name || 'your workspace'}
-            </span>
-            .
+          <p className="text-xs sm:text-sm text-muted-foreground">
+            Live video rooms, automatic audio recording, and multilingual AI summaries.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {workspaces.length > 1 && (
-            <select
-              value={workspace?.id || ''}
-              onChange={(e) => {
-                setSelectedWorkspaceId(e.target.value)
-                setPage(1)
-              }}
-              aria-label="Select workspace"
-              className="h-9 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-            >
-              {workspaces.map((ws) => (
-                <option key={ws.id} value={ws.id}>
-                  {ws.name}
-                </option>
-              ))}
-            </select>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          {/* Clearly Labeled Workspace Switcher */}
+          {workspace && (
+            <div className="relative flex items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2 shadow-xs min-w-[230px]">
+              <WorkspaceEmblem
+                name={workspace.name}
+                avatar={workspace.avatar}
+                iconName={workspace.iconName}
+                size="sm"
+                active
+              />
+              <div className="flex-1 min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground leading-none mb-0.5">
+                  Workspace
+                </div>
+                {workspaces.length > 1 ? (
+                  <div className="relative flex items-center">
+                    <select
+                      value={workspace.id}
+                      onChange={(e) => {
+                        setSelectedWorkspaceId(e.target.value)
+                        setPage(1)
+                      }}
+                      aria-label="Switch workspace"
+                      className="w-full appearance-none bg-transparent pr-5 text-xs sm:text-sm font-bold text-foreground focus:outline-none cursor-pointer truncate"
+                    >
+                      {workspaces.map((ws) => (
+                        <option
+                          key={ws.id}
+                          value={ws.id}
+                          className="bg-card text-foreground"
+                        >
+                          {ws.name}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-0 h-3.5 w-3.5 text-muted-foreground" />
+                  </div>
+                ) : (
+                  <div className="text-xs sm:text-sm font-bold text-foreground truncate">
+                    {workspace.name}
+                  </div>
+                )}
+              </div>
+            </div>
           )}
 
           <ThemeButton
             variant="primary"
-            size="sm"
+            size="default"
+            className="h-11 px-5 shrink-0"
             leftIcon={<Plus className="h-4 w-4" />}
             disabled={!workspace}
             onClick={() => setShowCreateDialog(true)}
@@ -165,12 +196,84 @@ export const MeetingsPage: FC = () => {
         </div>
       </div>
 
-      {/* Meetings List */}
-      <div className="space-y-4">
-        <h2 className="text-base font-bold text-foreground">Workspace Sessions</h2>
+      {/* Live Now Section (highlighted when active meetings exist) */}
+      {liveMeetings.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-primary">
+              Live Now ({liveMeetings.length})
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {liveMeetings.map((m) => (
+              <div
+                key={m.id}
+                onClick={() => navigate(appRoutes.meeting(m))}
+                className="p-4 rounded-2xl border border-primary/40 bg-gradient-to-r from-card via-card to-primary/10 hover:border-primary/70 transition-all cursor-pointer flex items-center justify-between gap-4 shadow-sm"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-11 w-11 rounded-xl bg-primary/15 border border-primary/30 text-primary flex items-center justify-center shrink-0">
+                    <Video className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-foreground truncate">
+                        {m.title}
+                      </span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-primary text-primary-foreground shrink-0">
+                        LIVE
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1">
+                        <ThemeAvatar
+                          src={m.host.avatar}
+                          name={m.host.name}
+                          size="xs"
+                          className="h-4 w-4"
+                        />
+                        {m.host.name}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="h-3 w-3" /> {m.participantsCount} in call
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <ThemeButton
+                    variant="primary"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      navigate(`${appRoutes.meeting(m)}?join=1`)
+                    }}
+                  >
+                    Join Now
+                  </ThemeButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Structured Meeting Log Table / List */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm sm:text-base font-bold text-foreground">
+            Meeting Log
+          </h2>
+          {pagination && (
+            <span className="text-xs text-muted-foreground">
+              {pagination.total} total session{pagination.total === 1 ? '' : 's'}
+            </span>
+          )}
+        </div>
 
         {isLoading ? (
-          <div className="flex items-center justify-center py-12">
+          <div className="flex items-center justify-center py-14 rounded-2xl border border-border bg-card">
             <Spinner size="md" />
           </div>
         ) : meetings.length === 0 ? (
@@ -179,10 +282,10 @@ export const MeetingsPage: FC = () => {
               <Calendar className="h-6 w-6" />
             </div>
             <h3 className="text-base font-bold text-foreground">
-              No meetings yet
+              No meetings in {workspace?.name || 'this workspace'} yet
             </h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-              Start an instant video meeting with your workspace team. Audio recordings and AI summaries are saved privately for attendees.
+              Start an instant video meeting with your workspace team. Recordings and AI summaries will appear in this log automatically.
             </p>
             <div className="mt-5 flex items-center justify-center">
               <ThemeButton
@@ -197,65 +300,116 @@ export const MeetingsPage: FC = () => {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {meetings.map((m) => (
-              <div
-                key={m.id}
-                onClick={() => navigate(appRoutes.meeting(m))}
-                className="p-4 rounded-2xl border border-border bg-card hover:border-primary/40 hover:bg-muted/25 transition-all cursor-pointer flex flex-col justify-between gap-3"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
+          <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
+            {/* Desktop Table Header */}
+            <div className="hidden md:grid grid-cols-12 gap-4 px-5 py-3 border-b border-border bg-muted/40 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              <div className="col-span-5">Meeting &amp; AI Summary</div>
+              <div className="col-span-2">Host</div>
+              <div className="col-span-2">Status &amp; Media</div>
+              <div className="col-span-2">Date &amp; Time</div>
+              <div className="col-span-1 text-right">Action</div>
+            </div>
+
+            {/* Log Rows */}
+            <div className="divide-y divide-border/60">
+              {(pastMeetings.length > 0 ? meetings : liveMeetings).map((m) => (
+                <div
+                  key={m.id}
+                  onClick={() => navigate(appRoutes.meeting(m))}
+                  className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 px-4 sm:px-5 py-4 hover:bg-muted/30 transition-colors cursor-pointer items-center"
+                >
+                  {/* Title + Summary Preview */}
+                  <div className="md:col-span-5 min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={cn(
+                          'h-2 w-2 rounded-full shrink-0',
+                          m.isLive ? 'bg-primary animate-pulse' : 'bg-muted-foreground/40'
+                        )}
+                      />
                       <span className="text-sm font-bold text-foreground truncate">
                         {m.title}
                       </span>
-                      <span
-                        className={cn(
-                          'text-[10px] px-2 py-0.5 rounded-full font-semibold inline-flex items-center gap-1',
-                          m.isLive
-                            ? 'bg-primary/15 text-primary'
-                            : 'bg-muted text-muted-foreground'
-                        )}
-                      >
-                        {m.isLive && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-                        )}
-                        {m.isLive ? 'Live' : 'Ended'}
-                      </span>
-                      {m.summaryStatus === 'ready' && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-accent/15 text-accent inline-flex items-center gap-1">
-                          <Sparkles className="h-2.5 w-2.5" />
-                          AI Summary
-                        </span>
-                      )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-                      <span className="inline-flex items-center gap-1">
-                        <Users className="h-3 w-3" /> {m.participantsCount}
-                      </span>
-                      {(m.recordingsCount || 0) > 0 && (
-                        <span className="inline-flex items-center gap-1 text-foreground/80">
-                          <FileAudio className="h-3 w-3 text-primary" />
-                          {m.recordingsCount}{' '}
-                          {m.recordingsCount === 1 ? 'recording' : 'recordings'}
-                        </span>
-                      )}
-                      {m.detectedLanguage && (
-                        <span className="inline-flex items-center gap-1">
-                          <Globe className="h-3 w-3" /> {m.detectedLanguage}
-                        </span>
-                      )}
-                      {m.createdAt && (
-                        <span>{new Date(m.createdAt).toLocaleDateString()}</span>
-                      )}
-                    </div>
+                    {m.summaryData?.executiveSummary ? (
+                      <p className="text-xs text-muted-foreground line-clamp-1 pl-4">
+                        {m.summaryData.executiveSummary}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground/70 pl-4">
+                        {m.isLive
+                          ? 'Session currently active'
+                          : 'No AI summary recorded'}
+                      </p>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {m.isLive && (
+
+                  {/* Host */}
+                  <div className="md:col-span-2 flex items-center gap-2 min-w-0">
+                    <ThemeAvatar
+                      src={m.host.avatar}
+                      name={m.host.name}
+                      size="xs"
+                    />
+                    <span className="text-xs font-medium text-foreground truncate">
+                      {m.host.name}
+                    </span>
+                  </div>
+
+                  {/* Status, Recordings & Language */}
+                  <div className="md:col-span-2 flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={cn(
+                        'text-[10px] px-2 py-0.5 rounded-full font-semibold',
+                        m.isLive
+                          ? 'bg-primary/15 text-primary'
+                          : 'bg-muted text-muted-foreground'
+                      )}
+                    >
+                      {m.isLive ? 'Live' : 'Ended'}
+                    </span>
+                    {(m.recordingsCount || 0) > 0 && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-primary/10 text-primary inline-flex items-center gap-1">
+                        <FileAudio className="h-2.5 w-2.5" />
+                        {m.recordingsCount}
+                      </span>
+                    )}
+                    {m.summaryStatus === 'ready' && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-accent/15 text-accent inline-flex items-center gap-1">
+                        <Sparkles className="h-2.5 w-2.5" />
+                        AI
+                      </span>
+                    )}
+                    {m.detectedLanguage && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground inline-flex items-center gap-1">
+                        <Globe className="h-2.5 w-2.5" />
+                        {m.detectedLanguage}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Date & Time */}
+                  <div className="md:col-span-2 text-xs text-muted-foreground flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 shrink-0 hidden sm:inline" />
+                    <span className="truncate">
+                      {m.createdAt
+                        ? new Date(m.createdAt).toLocaleString([], {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '—'}
+                    </span>
+                  </div>
+
+                  {/* Action */}
+                  <div className="md:col-span-1 flex items-center md:justify-end gap-2">
+                    {m.isLive ? (
                       <ThemeButton
                         variant="primary"
                         size="sm"
+                        className="h-8 text-xs"
                         onClick={(e) => {
                           e.stopPropagation()
                           navigate(`${appRoutes.meeting(m)}?join=1`)
@@ -263,27 +417,23 @@ export const MeetingsPage: FC = () => {
                       >
                         Join
                       </ThemeButton>
+                    ) : (
+                      <ThemeButton
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          navigate(appRoutes.meeting(m))
+                        }}
+                      >
+                        {m.summaryStatus === 'ready' ? 'Summary' : 'Open'}
+                      </ThemeButton>
                     )}
-                    <ThemeButton
-                      variant="outline"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        navigate(appRoutes.meeting(m))
-                      }}
-                    >
-                      {m.summaryStatus === 'ready' ? 'Summary' : 'Open'}
-                    </ThemeButton>
                   </div>
                 </div>
-
-                {m.summaryData?.executiveSummary && (
-                  <p className="text-xs text-muted-foreground line-clamp-2 border-t border-border/50 pt-2.5 leading-relaxed">
-                    {m.summaryData.executiveSummary}
-                  </p>
-                )}
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
 
