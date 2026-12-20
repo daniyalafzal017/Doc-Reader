@@ -1,4 +1,4 @@
-import { type FC, type FormEvent, useState, useEffect } from 'react'
+import { type FC, type FormEvent, useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -246,13 +246,16 @@ export const Sidebar: FC<SidebarProps> = ({ onCloseMobile }) => {
   const [croppedFolderBannerPreview, setCroppedFolderBannerPreview] = useState<string | null>(null)
   const [isCreatingFolder, setIsCreatingFolder] = useState(false)
 
+  const hasInitializedAccordionRef = useRef(false)
   useEffect(() => {
     if (currentWorkspaceId) {
       setOpenWorkspaceAccordion(currentWorkspaceId)
-    } else if (!openWorkspaceAccordion && workspaces[0]?.id) {
+      hasInitializedAccordionRef.current = true
+    } else if (!hasInitializedAccordionRef.current && workspaces[0]?.id) {
       setOpenWorkspaceAccordion(workspaces[0].id)
+      hasInitializedAccordionRef.current = true
     }
-  }, [currentWorkspaceId, workspaces, openWorkspaceAccordion])
+  }, [currentWorkspaceId, workspaces])
 
   const handleSelectWorkspace = (workspaceId: string) => {
     setOpenWorkspaceAccordion(workspaceId)
