@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom'
 import { AlertCircle, X } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { Navbar } from './Navbar'
+import { GlobalActiveMeetingHost } from '../../features/meetings/components/GlobalActiveMeetingHost'
 import { useUIStore } from '../../store/useUIStore'
 
 interface AppLayoutProps {
@@ -88,6 +89,9 @@ export const AppLayout: FC<AppLayoutProps> = ({
           {children || <Outlet />}
         </main>
       </div>
+
+      {/* Persistent Global LiveKit Meeting (Full-Screen or Draggable Floating PiP) */}
+      <GlobalActiveMeetingHost />
     </div>
   )
 }

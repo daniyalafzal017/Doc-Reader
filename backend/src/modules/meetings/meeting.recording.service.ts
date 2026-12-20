@@ -1,6 +1,10 @@
 import { chatCompletion, estimateTokens, transcribeAudio } from '../../config/ai.js'
 import { env } from '../../config/environment.js'
-import { getPresignedDownloadUrl, uploadObject } from '../../config/storage.js'
+import {
+  deleteObject,
+  getPresignedDownloadUrl,
+  uploadObject,
+} from '../../config/storage.js'
 import { HttpError } from '../../middlewares/error.middleware.js'
 import { assertWorkspaceMember, requireUserId } from '../../shared/auth/accessControl.js'
 import { generateSecureId } from '../../utils/opaqueId.js'
@@ -74,8 +78,8 @@ async function summarizeTranscript(params: {
   AiConfigService.assertModelAvailable(customConfig)
 
   const targetLang = params.outputLanguage?.trim()
-    ? `Write ALL summary fields in "${params.outputLanguage.trim()}" regardless of the transcript language.`
-    : 'Detect the main spoken language. Write the summary in clear, natural English, keeping key native terms where helpful.'
+    ? `Write ALL summary fields (executiveSummary, keyTopics, decisions, actionItems, openQuestions) in "${params.outputLanguage.trim()}" regardless of the transcript language.`
+    : 'No matter what language(s) were spoken in the meeting (Urdu, Arabic, Hindi, German, French, Chinese, Spanish, mixed, etc.), you MUST write ALL summary fields (executiveSummary, keyTopics, decisions, actionItems, openQuestions) in clear, natural English by default, and set "outputLanguage" to "English".'
 
   const systemPrompt = [
     'You are an expert multilingual AI meeting analyst for Intelli Docs.',
@@ -315,7 +319,15 @@ export const MeetingRecordingService = {
     const uid = requireUserId(params.actingUserId)
     const meeting = await MeetingModel.findById(params.meetingId)
     if (!meeting) throw new HttpError(404, 'Meeting not found')
-    await assertRecordingAccess(meeting, uid)
+    await assertWorkspaceMember(meeting.workspaceId, uid)
+
+    // Strictly only the meeting creator can start/save recordings
+    if (meeting.host.id !== uid) {
+      throw new HttpError(
+        403,
+        'Only the creator of this meeting can start and save recordings.'
+      )
+    }
 
     if (!params.file?.buffer || params.file.buffer.byteLength === 0) {
       throw new HttpError(400, 'Please provide a meeting audio recording file.')
@@ -430,5 +442,30 @@ export const MeetingRecordingService = {
     }
     const updated = (await MeetingModel.findRecording(rec.id))!
     return toDto(updated)
+  },
+
+  async deleteRecording(
+    meetingId: string,
+    recordingId: string,
+    actingUserId?: string
+  ): Promise<{ success: boolean; id: string }> {
+    const uid = requireUserId(actingUserId)
+    const meeting = await MeetingModel.findById(meetingId)
+    if (!meeting) throw new HttpError(404, 'Meeting not found')
+    await assertRecordingAccess(meeting, uid)
+
+    const rec = await MeetingModel.findRecording(recordingId)
+    if (!rec || rec.meetingId !== meeting.id) {
+      throw new HttpError(404, 'Recording not found')
+    }
+
+    const deleted = await MeetingModel.deleteRecording(recordingId)
+    if (deleted?.storageKey) {
+      await deleteObject(
+        deleted.storageKey,
+        deleted.storageBucket || env.storageBucket
+      ).catch(() => {})
+    }
+    return { success: true, id: recordingId }
   },
 }

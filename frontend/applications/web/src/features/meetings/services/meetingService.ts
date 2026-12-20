@@ -118,4 +118,12 @@ export const meetingService = {
       MeetingRecording,
       { outputLanguage?: string; configId?: string | null }
     >(API_ENDPOINTS.MEETINGS.RECORDING_SUMMARY(meetingId, recordingId), options || {}),
+
+  deleteRecording: async (
+    meetingId: string,
+    recordingId: string
+  ): Promise<{ success: boolean; id: string }> =>
+    apiClient.delete<{ success: boolean; id: string }>(
+      API_ENDPOINTS.MEETINGS.DELETE_RECORDING(meetingId, recordingId)
+    ),
 }

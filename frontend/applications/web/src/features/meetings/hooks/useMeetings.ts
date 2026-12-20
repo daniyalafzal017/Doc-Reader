@@ -147,6 +147,17 @@ export const useMeetingDetail = (meetingId?: string) => {
     },
   })
 
+  const deleteRecordingMutation = useMutation({
+    mutationFn: (recordingId: string) => {
+      if (!meetingId) throw new Error('No meeting selected')
+      return meetingService.deleteRecording(meetingId, recordingId)
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.meetings.detail(meetingId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.meetings.all() })
+    },
+  })
+
   return {
     meeting: detailQuery.data || null,
     isLoading: detailQuery.isLoading,
@@ -163,5 +174,7 @@ export const useMeetingDetail = (meetingId?: string) => {
     isUploadingRecording: uploadRecordingMutation.isPending,
     regenerateSummary: regenerateSummaryMutation.mutateAsync,
     isRegeneratingSummary: regenerateSummaryMutation.isPending,
+    deleteRecording: deleteRecordingMutation.mutateAsync,
+    isDeletingRecording: deleteRecordingMutation.isPending,
   }
 }

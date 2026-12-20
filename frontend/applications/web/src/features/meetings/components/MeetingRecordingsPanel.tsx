@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FC } from 'react'
+import { useState, type FC } from 'react'
 import {
   AlertTriangle,
   CheckSquare,
@@ -11,24 +11,28 @@ import {
   Lock,
   RefreshCw,
   Sparkles,
-  Upload,
+  Trash2,
 } from 'lucide-react'
-import { Spinner, ThemeButton, cn } from '@packages/library'
-import type { MeetingRecording } from '../types'
+import { DeleteConfirmationDialog, Spinner, ThemeButton, cn } from '@packages/library'
+import { MeetingRecordingPlayer } from './MeetingRecordingPlayer'
+import type { MeetingParticipant, MeetingRecording } from '../types'
 
-const OUTPUT_LANGUAGES = [
-  { value: '', label: 'Auto (original / English)' },
-  { value: 'English', label: 'English' },
+const SUMMARY_LANGUAGES = [
+  { value: 'English', label: 'English (Default)' },
+  { value: 'Arabic', label: 'Arabic (العربية)' },
   { value: 'Urdu', label: 'Urdu (اردو)' },
   { value: 'Hindi', label: 'Hindi (हिन्दी)' },
-  { value: 'Arabic', label: 'Arabic (العربية)' },
   { value: 'German', label: 'German (Deutsch)' },
   { value: 'French', label: 'French (Français)' },
   { value: 'Chinese', label: 'Chinese (中文)' },
   { value: 'Spanish', label: 'Spanish (Español)' },
   { value: 'Turkish', label: 'Turkish (Türkçe)' },
+  { value: 'Japanese', label: 'Japanese (日本語)' },
+  { value: 'Portuguese', label: 'Portuguese (Português)' },
+  { value: 'Russian', label: 'Russian (Русский)' },
+  { value: 'Korean', label: 'Korean (한국어)' },
 ]
-const RTL_LANGUAGES = new Set(['Urdu', 'Arabic'])
+const RTL_LANGUAGES = new Set(['Urdu', 'Arabic', 'Persian', 'Hebrew'])
 
 function formatDuration(seconds: number): string {
   if (!seconds) return '—'
@@ -43,32 +47,51 @@ function formatSize(bytes: number): string {
 }
 
 const RecordingCard: FC<{
+  meetingTitle: string
   recording: MeetingRecording
+  participants: MeetingParticipant[]
   index: number
   total: number
-  onRegenerate: (params: { recordingId: string; outputLanguage?: string }) => Promise<unknown>
+  onRegenerate: (params: {
+    recordingId: string
+    outputLanguage?: string
+  }) => Promise<unknown>
   isRegenerating: boolean
-}> = ({ recording, index, total, onRegenerate, isRegenerating }) => {
-  const [language, setLanguage] = useState('')
-  const [showTranscript, setShowTranscript] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  onDelete: (recordingId: string) => Promise<unknown>
+  isDeleting: boolean
+}> = ({
+  meetingTitle,
+  recording,
+  participants,
+  index,
+  total,
+  onRegenerate,
+  isRegenerating,
+  onDelete,
+  isDeleting,
+}) => {
   const summary = recording.summaryData
+  const [language, setLanguage] = useState(summary?.outputLanguage || 'English')
+  const [showTranscript, setShowTranscript] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const dir = RTL_LANGUAGES.has(summary?.outputLanguage || '') ? 'rtl' : 'ltr'
 
-  const regenerate = async () => {
+  const handleLanguageTranslate = async (nextLang: string) => {
+    setLanguage(nextLang)
     setError(null)
     try {
       await onRegenerate({
         recordingId: recording.id,
-        outputLanguage: language || undefined,
+        outputLanguage: nextLang,
       })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update the summary.')
+      setError(err instanceof Error ? err.message : 'Failed to translate summary.')
     }
   }
 
   return (
-    <div className="rounded-2xl border border-border bg-card overflow-hidden">
+    <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
       {/* Header */}
       <div className="px-5 py-4 border-b border-border/60 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -86,37 +109,44 @@ const RecordingCard: FC<{
             </p>
           </div>
         </div>
-        {recording.detectedLanguage && recording.status === 'ready' && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 border border-primary/25 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-            <Globe className="h-3 w-3" />
-            {recording.detectedLanguage}
-          </span>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {recording.detectedLanguage && recording.status === 'ready' && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 border border-primary/25 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+              <Globe className="h-3 w-3" />
+              Spoken: {recording.detectedLanguage}
+            </span>
+          )}
+          <ThemeButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+            onClick={() => setShowDeleteConfirm(true)}
+            aria-label="Delete recording"
+          >
+            <span className="hidden sm:inline text-xs">Delete</span>
+          </ThemeButton>
+        </div>
       </div>
 
       <div className="p-5 space-y-5">
-        {recording.downloadUrl ? (
-          <audio
-            controls
-            preload="metadata"
-            src={recording.downloadUrl}
-            className="w-full h-10"
-          />
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            The audio file is not available for playback.
-          </p>
-        )}
+        {/* Video-style Meeting Recording Stage */}
+        <MeetingRecordingPlayer
+          meetingTitle={meetingTitle}
+          recording={recording}
+          participants={participants}
+        />
 
         {recording.status === 'processing' && (
           <div className="rounded-xl border border-primary/25 bg-primary/5 px-4 py-6 flex flex-col items-center gap-3 text-center">
             <Spinner size="md" />
             <div>
               <p className="text-sm font-semibold text-foreground">
-                Transcribing audio &amp; writing the summary...
+                Transcribing audio &amp; generating English AI summary...
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">
-                This page updates automatically. You can leave and come back later.
+                This page updates automatically once ready.
               </p>
             </div>
           </div>
@@ -133,7 +163,7 @@ const RecordingCard: FC<{
               {recording.transcript && (
                 <button
                   type="button"
-                  onClick={() => void regenerate()}
+                  onClick={() => void handleLanguageTranslate(language || 'English')}
                   className="underline font-semibold"
                 >
                   Retry summary
@@ -146,34 +176,48 @@ const RecordingCard: FC<{
         {recording.status === 'ready' && summary && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-primary inline-flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5" /> AI Summary
-              </h4>
               <div className="flex items-center gap-2">
-                <select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  aria-label="Summary language"
-                  className="h-8 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                >
-                  {OUTPUT_LANGUAGES.map((l) => (
-                    <option key={l.value || 'auto'} value={l.value}>
-                      {l.label}
-                    </option>
-                  ))}
-                </select>
-                <ThemeButton
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs"
-                  leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-                  isLoading={isRegenerating}
-                  loadingText="Working..."
-                  disabled={!language}
-                  onClick={() => void regenerate()}
-                >
-                  Translate
-                </ThemeButton>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-primary inline-flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5" /> AI Summary
+                </h4>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                  {summary.outputLanguage || 'English'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 h-8">
+                  <Globe className="h-3.5 w-3.5 text-primary shrink-0" />
+                  <select
+                    value={language}
+                    onChange={(e) => void handleLanguageTranslate(e.target.value)}
+                    disabled={isRegenerating}
+                    aria-label="Summary language"
+                    className="bg-transparent text-xs font-medium text-foreground focus:outline-none cursor-pointer pr-1"
+                  >
+                    {SUMMARY_LANGUAGES.map((l) => (
+                      <option
+                        key={l.value}
+                        value={l.value}
+                        className="bg-card text-foreground"
+                      >
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {isRegenerating && (
+                  <ThemeButton
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    isLoading
+                    loadingText="Translating..."
+                    leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                  >
+                    Translating
+                  </ThemeButton>
+                )}
               </div>
             </div>
 
@@ -274,7 +318,7 @@ const RecordingCard: FC<{
                   onClick={() => setShowTranscript((v) => !v)}
                   className="w-full px-4 py-2.5 bg-muted/40 hover:bg-muted/70 flex items-center justify-between text-xs font-semibold text-foreground transition-colors"
                 >
-                  <span>Full transcript</span>
+                  <span>Original transcript</span>
                   {showTranscript ? (
                     <ChevronDown className="h-4 w-4 text-muted-foreground" />
                   ) : (
@@ -291,44 +335,48 @@ const RecordingCard: FC<{
           </div>
         )}
       </div>
+
+      <DeleteConfirmationDialog
+        isOpen={showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(false)}
+        onConfirm={async () => {
+          await onDelete(recording.id)
+          setShowDeleteConfirm(false)
+        }}
+        isLoading={isDeleting}
+        itemName={`Recording ${total - index} (${meetingTitle})`}
+        itemType="meeting recording"
+      />
     </div>
   )
 }
 
 interface MeetingRecordingsPanelProps {
+  meetingTitle: string
   recordings: MeetingRecording[]
+  participants: MeetingParticipant[]
   canAccess: boolean
   isLive: boolean
-  onUpload: (params: { audio: File; filename: string }) => Promise<unknown>
-  isUploading: boolean
-  onRegenerate: (params: { recordingId: string; outputLanguage?: string }) => Promise<unknown>
+  onRegenerate: (params: {
+    recordingId: string
+    outputLanguage?: string
+  }) => Promise<unknown>
   isRegenerating: boolean
+  onDelete: (recordingId: string) => Promise<unknown>
+  isDeleting: boolean
 }
 
 export const MeetingRecordingsPanel: FC<MeetingRecordingsPanelProps> = ({
+  meetingTitle,
   recordings,
+  participants,
   canAccess,
   isLive,
-  onUpload,
-  isUploading,
   onRegenerate,
   isRegenerating,
+  onDelete,
+  isDeleting,
 }) => {
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const [uploadError, setUploadError] = useState<string | null>(null)
-
-  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setUploadError(null)
-    try {
-      await onUpload({ audio: file, filename: file.name })
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Upload failed.')
-    }
-  }
-
   if (!canAccess) {
     return (
       <div className="rounded-2xl border border-dashed border-border bg-card/50 p-8 text-center space-y-2">
@@ -337,8 +385,8 @@ export const MeetingRecordingsPanel: FC<MeetingRecordingsPanelProps> = ({
         </div>
         <h3 className="text-sm font-bold text-foreground">Recording is private</h3>
         <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-          Only people who attended this meeting can listen to the recording and read the
-          AI summary.
+          Only people who attended this meeting can watch the recording and read the AI
+          summary.
         </p>
       </div>
     )
@@ -346,37 +394,15 @@ export const MeetingRecordingsPanel: FC<MeetingRecordingsPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="audio/*,video/webm,.webm,.mp3,.wav,.m4a,.ogg"
-        className="hidden"
-        onChange={(e) => void handleFile(e)}
-      />
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-foreground">
-            Recordings &amp; AI summary
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Audio is saved with the meeting and summarized in any language.
-          </p>
-        </div>
-        <ThemeButton
-          variant="outline"
-          size="sm"
-          className="h-8 text-xs"
-          leftIcon={<Upload className="h-3.5 w-3.5" />}
-          isLoading={isUploading}
-          loadingText="Uploading..."
-          onClick={() => fileInputRef.current?.click()}
-        >
-          Upload audio
-        </ThemeButton>
+      <div>
+        <h2 className="text-base font-bold text-foreground">
+          Meeting Recordings &amp; AI Summary
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          Recorded live from the meeting. Summarized in English by default — switch to any
+          language anytime.
+        </p>
       </div>
-
-      {uploadError && <p className="text-xs text-destructive">{uploadError}</p>}
 
       {recordings.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border bg-card/50 p-8 text-center space-y-2">
@@ -386,19 +412,23 @@ export const MeetingRecordingsPanel: FC<MeetingRecordingsPanelProps> = ({
           <h3 className="text-sm font-bold text-foreground">No recording yet</h3>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
             {isLive
-              ? 'The host’s audio recording is saved here when they leave the meeting.'
-              : 'This meeting has no saved recording. You can upload an audio file to get an AI summary.'}
+              ? 'Live meeting audio is being recorded and will appear here automatically once saved.'
+              : 'No recording was saved for this meeting.'}
           </p>
         </div>
       ) : (
         recordings.map((rec, i) => (
           <RecordingCard
             key={rec.id}
+            meetingTitle={meetingTitle}
             recording={rec}
+            participants={participants}
             index={i}
             total={recordings.length}
             onRegenerate={onRegenerate}
             isRegenerating={isRegenerating}
+            onDelete={onDelete}
+            isDeleting={isDeleting}
           />
         ))
       )}

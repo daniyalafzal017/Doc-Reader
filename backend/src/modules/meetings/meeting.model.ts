@@ -347,6 +347,45 @@ export const MeetingModel = {
     return res.rows.map((r) => r.user_id)
   },
 
+  async setKickBan(
+    meetingId: string,
+    userId: string,
+    minutes = 5
+  ): Promise<string> {
+    const res = await query<{ kicked_until: string }>(
+      `INSERT INTO meeting_participants (meeting_id, user_id, role, kicked_until)
+       VALUES ($1, $2, 'participant', NOW() + make_interval(mins => $3))
+       ON CONFLICT (meeting_id, user_id)
+       DO UPDATE SET kicked_until = NOW() + make_interval(mins => $3)
+       RETURNING kicked_until`,
+      [meetingId, userId, minutes]
+    )
+    return res.rows[0].kicked_until
+  },
+
+  async getActiveKickBan(
+    meetingId: string,
+    userId: string
+  ): Promise<{ kickedUntil: string; remainingSeconds: number } | null> {
+    const res = await query<{ kicked_until: string; remaining_sec: number }>(
+      `SELECT kicked_until,
+              GREATEST(0, CEIL(EXTRACT(EPOCH FROM (kicked_until - NOW()))))::int AS remaining_sec
+       FROM meeting_participants
+       WHERE meeting_id = $1
+         AND user_id = $2
+         AND kicked_until IS NOT NULL
+         AND kicked_until > NOW()
+       LIMIT 1`,
+      [meetingId, userId]
+    )
+    const row = res.rows[0]
+    if (!row || row.remaining_sec <= 0) return null
+    return {
+      kickedUntil: row.kicked_until,
+      remainingSeconds: row.remaining_sec,
+    }
+  },
+
   // ---------------------------------------------------------------------------
   // Recordings (separate meeting_recordings table)
   // ---------------------------------------------------------------------------
@@ -447,5 +486,59 @@ export const MeetingModel = {
         JSON.stringify(input.summaryData),
       ]
     )
+  },
+
+  async deleteRecording(recordingId: string): Promise<MeetingRecordingRecord | null> {
+    const res = await query<RecordingRow>(
+      `DELETE FROM meeting_recordings WHERE id = $1 RETURNING *`,
+      [recordingId]
+    )
+    const deleted = res.rows[0]
+    if (!deleted) return null
+
+    // Refresh meeting's cached summary preview from the next latest ready recording (if any)
+    const nextReady = await query<{
+      detected_language: string | null
+      summary_markdown: string | null
+      summary_data: MeetingSummaryData | null
+    }>(
+      `SELECT detected_language, summary_markdown, summary_data
+       FROM meeting_recordings
+       WHERE meeting_id = $1 AND status = 'ready'
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [deleted.meeting_id]
+    )
+    if (nextReady.rows[0]) {
+      const r = nextReady.rows[0]
+      await query(
+        `UPDATE meetings
+         SET detected_language = $2,
+             summary_markdown = $3,
+             summary_data = $4::jsonb,
+             summary_status = 'ready',
+             summary_updated_at = NOW()
+         WHERE id = $1`,
+        [
+          deleted.meeting_id,
+          r.detected_language,
+          r.summary_markdown,
+          r.summary_data ? JSON.stringify(r.summary_data) : null,
+        ]
+      )
+    } else {
+      await query(
+        `UPDATE meetings
+         SET detected_language = NULL,
+             summary_markdown = NULL,
+             summary_data = NULL,
+             summary_status = 'idle',
+             summary_updated_at = NOW()
+         WHERE id = $1`,
+        [deleted.meeting_id]
+      )
+    }
+
+    return rowToRecording(deleted)
   },
 }

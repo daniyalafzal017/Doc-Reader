@@ -117,6 +117,8 @@ export const API_ENDPOINTS = {
     REMOVE_PARTICIPANT: (meetingId: string, identity: string) =>
       `/api/meetings/${meetingId}/participants/${encodeURIComponent(identity)}`,
     RECORDINGS: (meetingId: string) => `/api/meetings/${meetingId}/recordings`,
+    DELETE_RECORDING: (meetingId: string, recordingId: string) =>
+      `/api/meetings/${meetingId}/recordings/${recordingId}`,
     RECORDING_SUMMARY: (meetingId: string, recordingId: string) =>
       `/api/meetings/${meetingId}/recordings/${recordingId}/summary`,
     LEAVE: (meetingId: string) => `/api/meetings/${meetingId}/leave`,

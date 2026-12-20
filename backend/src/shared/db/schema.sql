@@ -313,6 +313,8 @@ CREATE TABLE IF NOT EXISTS meeting_participants (
 CREATE INDEX IF NOT EXISTS idx_meeting_participants_user
   ON meeting_participants(user_id, created_at DESC);
 
+ALTER TABLE meeting_participants ADD COLUMN IF NOT EXISTS kicked_until TIMESTAMPTZ;
+
 -- Dedicated table for meeting audio recordings + AI summaries.
 -- Access is limited to people who actually attended the meeting (see meeting_participants.joined_at).
 CREATE TABLE IF NOT EXISTS meeting_recordings (

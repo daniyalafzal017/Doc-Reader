@@ -129,6 +129,16 @@ export const MeetingController = {
     )
   }),
 
+  deleteRecording: asyncHandler(async (req: Request, res: Response) => {
+    res.json(
+      await MeetingRecordingService.deleteRecording(
+        String(req.params.meetingId),
+        String(req.params.recordingId),
+        req.user?.id
+      )
+    )
+  }),
+
   end: asyncHandler(async (req: Request, res: Response) => {
     res.json(await MeetingService.end(String(req.params.meetingId), req.user?.id))
   }),

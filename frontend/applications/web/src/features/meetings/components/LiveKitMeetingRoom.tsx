@@ -6,8 +6,11 @@ import {
   useState,
   type FC,
   type FormEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react'
+import { useReactMediaRecorder } from 'react-media-recorder'
 import {
+  DisconnectReason,
   Room,
   RoomEvent,
   Track,
@@ -19,16 +22,27 @@ import {
 } from 'livekit-client'
 import {
   AlertCircle,
+  ArrowLeft,
+  Captions,
+  Check,
   Circle,
+  Copy,
+  GripHorizontal,
   Hand,
+  LayoutGrid,
   Loader2,
+  Maximize2,
   MessageSquare,
   Mic,
   MicOff,
   MonitorOff,
   MonitorUp,
   PhoneOff,
+  Pin,
+  PinOff,
   Send,
+  Settings2,
+  Smile,
   UserMinus,
   Users,
   Video,
@@ -59,6 +73,9 @@ interface LiveKitMeetingRoomProps {
   isHostOrAdmin: boolean
   initialMic: boolean
   initialCam: boolean
+  isMinimized: boolean
+  onMinimize: () => void
+  onMaximize: () => void
   onInvite: (payload: {
     emails?: string[]
     userIds?: string[]
@@ -77,14 +94,49 @@ interface LiveKitMeetingRoomProps {
 
 type SidePanel = 'none' | 'chat' | 'people'
 
+interface FloatingReaction {
+  id: string
+  emoji: string
+  senderName: string
+  leftPct: number
+}
+
+interface CaptionItem {
+  id: string
+  senderName: string
+  text: string
+  timestamp: number
+}
+
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '🎉', '👏', '🔥']
+
+const SpeakingEqualizer: FC = () => (
+  <span className="inline-flex items-end gap-0.5 h-3" aria-hidden="true">
+    <span className="w-0.5 h-2 rounded-full bg-primary animate-bounce [animation-delay:0ms]" />
+    <span className="w-0.5 h-3 rounded-full bg-accent animate-bounce [animation-delay:120ms]" />
+    <span className="w-0.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:240ms]" />
+  </span>
+)
+
 const ParticipantTile: FC<{
   participant: Participant
   isLocal: boolean
   isSpeaking: boolean
   isHandRaised: boolean
   isHost: boolean
+  isPinned: boolean
+  onTogglePin?: () => void
   compact?: boolean
-}> = ({ participant, isLocal, isSpeaking, isHandRaised, isHost, compact }) => {
+}> = ({
+  participant,
+  isLocal,
+  isSpeaking,
+  isHandRaised,
+  isHost,
+  isPinned,
+  onTogglePin,
+  compact,
+}) => {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
@@ -128,10 +180,23 @@ const ParticipantTile: FC<{
   return (
     <div
       className={cn(
-        'relative w-full h-full min-h-0 rounded-2xl bg-card border overflow-hidden flex items-center justify-center transition-all duration-200',
-        isSpeaking ? 'border-primary ring-2 ring-primary/70' : 'border-border'
+        'group relative w-full h-full min-h-0 rounded-2xl border overflow-hidden flex items-center justify-center transition-all duration-300',
+        hasVideo
+          ? 'bg-card'
+          : 'bg-gradient-to-br from-card via-card/95 to-primary/10',
+        isSpeaking
+          ? 'border-primary ring-2 ring-primary/80 shadow-[0_0_32px_-6px_hsl(var(--primary)/0.6)]'
+          : 'border-border/80 shadow-md'
       )}
     >
+      {/* Subtle ambient glow inside tile when speaking */}
+      {isSpeaking && !hasVideo && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-primary/15 via-transparent to-accent/15 animate-pulse"
+        />
+      )}
+
       {hasVideo ? (
         <video
           ref={videoRef}
@@ -141,28 +206,84 @@ const ParticipantTile: FC<{
           className={cn('h-full w-full object-cover', isLocal && 'scale-x-[-1]')}
         />
       ) : (
-        <ThemeAvatar src={avatar} name={displayName} size="lg" />
+        <div className="relative flex flex-col items-center justify-center gap-2.5 p-4">
+          <div className="relative flex items-center justify-center">
+            {isSpeaking && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-3 rounded-full bg-gradient-to-tr from-primary/40 to-accent/40 animate-ping"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-1.5 rounded-full bg-gradient-to-tr from-primary via-accent to-primary blur-sm opacity-80"
+                />
+              </>
+            )}
+            <ThemeAvatar
+              src={avatar}
+              name={displayName}
+              size={compact ? 'md' : 'lg'}
+              className={cn(
+                'relative transition-transform duration-200',
+                isSpeaking && 'ring-2 ring-primary scale-105'
+              )}
+            />
+          </div>
+          {!compact && isSpeaking && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 border border-primary/30 px-2.5 py-0.5 text-[10px] font-semibold text-primary">
+              <SpeakingEqualizer />
+              Speaking
+            </span>
+          )}
+        </div>
       )}
       {!isLocal && <audio ref={audioRef} autoPlay />}
 
-      {isHandRaised && (
-        <span className="absolute top-2.5 left-2.5 rounded-full bg-accent text-accent-foreground p-1.5 shadow-md">
-          <Hand className="h-3.5 w-3.5" />
-        </span>
-      )}
-      {isMicMuted && (
-        <span className="absolute top-2.5 right-2.5 rounded-full bg-background/80 border border-border p-1.5 text-destructive backdrop-blur-sm">
-          <MicOff className="h-3.5 w-3.5" />
-        </span>
-      )}
+      {/* Top badges & Pin toggle */}
+      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          {isHandRaised && (
+            <span className="rounded-full bg-accent text-accent-foreground px-2 py-1 text-[10px] font-bold inline-flex items-center gap-1 shadow-md animate-bounce">
+              <Hand className="h-3 w-3" /> Hand
+            </span>
+          )}
+        </div>
 
+        <div className="flex items-center gap-1.5">
+          {onTogglePin && (
+            <button
+              type="button"
+              onClick={onTogglePin}
+              aria-label={isPinned ? 'Unpin participant' : 'Pin participant'}
+              className={cn(
+                'h-7 w-7 rounded-full border backdrop-blur-sm flex items-center justify-center transition-all',
+                isPinned
+                  ? 'bg-primary text-primary-foreground border-primary opacity-100'
+                  : 'bg-background/75 text-foreground border-border opacity-0 group-hover:opacity-100 hover:bg-muted'
+              )}
+            >
+              {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+            </button>
+          )}
+          {isMicMuted && (
+            <span className="rounded-full bg-destructive/90 text-destructive-foreground border border-destructive p-1.5 shadow-sm">
+              <MicOff className="h-3 w-3" />
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom nameplate */}
       <div className="absolute bottom-2.5 left-2.5 max-w-[85%]">
         <span
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-lg bg-background/80 backdrop-blur-sm border border-border px-2 py-0.5 font-medium text-foreground truncate',
+            'inline-flex items-center gap-1.5 rounded-lg bg-background/80 backdrop-blur-md border px-2.5 py-1 font-medium text-foreground truncate',
+            isSpeaking ? 'border-primary/60' : 'border-border/70',
             compact ? 'text-[10px]' : 'text-xs'
           )}
         >
+          {isSpeaking && <SpeakingEqualizer />}
           <span className="truncate">
             {displayName}
             {isLocal ? ' (You)' : ''}
@@ -192,7 +313,7 @@ const ScreenShareStage: FC<{ publication: TrackPublication; sharerName: string }
   }, [publication.track])
 
   return (
-    <div className="relative h-full w-full rounded-2xl border border-primary/40 bg-card overflow-hidden">
+    <div className="relative h-full w-full rounded-2xl border border-primary/40 bg-card/80 backdrop-blur-sm overflow-hidden shadow-xl">
       <video
         ref={videoRef}
         autoPlay
@@ -238,12 +359,12 @@ const ControlButton: FC<{
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'h-11 w-11 sm:h-12 sm:w-12 rounded-full border flex items-center justify-center transition-colors disabled:opacity-50 shrink-0',
+        'h-11 w-11 sm:h-12 sm:w-12 rounded-full border flex items-center justify-center transition-all disabled:opacity-50 shrink-0 cursor-pointer',
         danger
-          ? 'bg-destructive text-destructive-foreground border-destructive'
+          ? 'bg-destructive text-destructive-foreground border-destructive shadow-md'
           : active
-            ? 'bg-primary text-primary-foreground border-primary'
-            : 'bg-card text-foreground border-border hover:bg-muted'
+            ? 'bg-primary text-primary-foreground border-primary shadow-md'
+            : 'bg-card/90 text-foreground border-border hover:bg-muted'
       )}
     >
       {children}
@@ -258,6 +379,9 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
   isHostOrAdmin,
   initialMic,
   initialCam,
+  isMinimized,
+  onMinimize,
+  onMaximize,
   onInvite,
   isInviting = false,
   onMuteParticipant,
@@ -283,7 +407,24 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
   const [handRaised, setHandRaised] = useState(false)
   const [raisedHands, setRaisedHands] = useState<Record<string, boolean>>({})
   const [activeSpeakers, setActiveSpeakers] = useState<Set<string>>(new Set())
+  const [pinnedIdentity, setPinnedIdentity] = useState<string | null>(null)
+  const [layoutMode, setLayoutMode] = useState<'grid' | 'spotlight'>('grid')
   const [deviceNotice, setDeviceNotice] = useState<string | null>(null)
+  const [copiedLink, setCopiedLink] = useState(false)
+
+  // Emoji reactions & live captions (Google Meet features)
+  const [showReactions, setShowReactions] = useState(false)
+  const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([])
+  const [captionsEnabled, setCaptionsEnabled] = useState(false)
+  const [liveCaption, setLiveCaption] = useState<CaptionItem | null>(null)
+  const speechRecRef = useRef<{ stop: () => void } | null>(null)
+
+  // Device settings popover (switch mic / cam)
+  const [showSettings, setShowSettings] = useState(false)
+  const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([])
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([])
+  const [selectedAudioId, setSelectedAudioId] = useState('')
+  const [selectedVideoId, setSelectedVideoId] = useState('')
 
   const [panel, setPanel] = useState<SidePanel>('none')
   const panelRef = useRef<SidePanel>('none')
@@ -295,17 +436,93 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
   const [isLeaving, setIsLeaving] = useState(false)
   const [leavingStatus, setLeavingStatus] = useState('')
 
-  // Audio recording (mixed local + remote audio), saved to the meeting on leave
-  const [isRecording, setIsRecording] = useState(false)
-  const [recordingSeconds, setRecordingSeconds] = useState(0)
-  const recorderRef = useRef<MediaRecorder | null>(null)
-  const audioCtxRef = useRef<AudioContext | null>(null)
-  const audioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null)
-  const mixedTrackIdsRef = useRef<Set<string>>(new Set())
-  const chunksRef = useRef<Blob[]>([])
+  // Draggable PiP floating mini-window position
+  const [pipPos, setPipPos] = useState<{ x: number; y: number } | null>(null)
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    origX: number
+    origY: number
+  } | null>(null)
+  const pipCardRef = useRef<HTMLDivElement | null>(null)
+
+  // Audio recording powered by react-media-recorder
   const recordStartRef = useRef<number>(0)
   const recordTimerRef = useRef<number | null>(null)
+  const [recordingSeconds, setRecordingSeconds] = useState(0)
+  const pendingUploadResolveRef = useRef<(() => void) | null>(null)
   const autoRecordStartedRef = useRef(false)
+
+  const handleRecordingStop = useCallback(
+    (_blobUrl: string, blob: Blob) => {
+      if (recordTimerRef.current) {
+        window.clearInterval(recordTimerRef.current)
+        recordTimerRef.current = null
+      }
+      const duration = Math.max(
+        1,
+        Math.round((Date.now() - recordStartRef.current) / 1000)
+      )
+      const finish = () => {
+        pendingUploadResolveRef.current?.()
+        pendingUploadResolveRef.current = null
+      }
+      if (!blob || blob.size < 1024) {
+        finish()
+        return
+      }
+      void onUploadRecording({
+        audio: blob,
+        filename: `${meeting.id}-${Date.now()}.webm`,
+        durationSeconds: duration,
+      })
+        .catch(() => {
+          setDeviceNotice('Could not save the audio recording. Please try again.')
+        })
+        .finally(finish)
+    },
+    [meeting.id, onUploadRecording]
+  )
+
+  const {
+    status: recorderStatus,
+    startRecording: startMediaRecorder,
+    stopRecording: stopMediaRecorder,
+  } = useReactMediaRecorder({
+    audio: true,
+    video: false,
+    blobPropertyBag: { type: 'audio/webm' },
+    onStop: handleRecordingStop,
+  })
+
+  const isRecording = recorderStatus === 'recording'
+
+  const beginRecording = useCallback(() => {
+    if (recorderStatus === 'recording') return
+    recordStartRef.current = Date.now()
+    setRecordingSeconds(0)
+    startMediaRecorder()
+    if (recordTimerRef.current) window.clearInterval(recordTimerRef.current)
+    recordTimerRef.current = window.setInterval(() => {
+      setRecordingSeconds(Math.round((Date.now() - recordStartRef.current) / 1000))
+    }, 1000)
+  }, [recorderStatus, startMediaRecorder])
+
+  const finishRecordingAndAwaitUpload = useCallback(async () => {
+    if (recorderStatus !== 'recording') return
+    await new Promise<void>((resolve) => {
+      pendingUploadResolveRef.current = resolve
+      stopMediaRecorder()
+      // Safety timeout so leaving never hangs
+      window.setTimeout(() => {
+        if (pendingUploadResolveRef.current) {
+          pendingUploadResolveRef.current()
+          pendingUploadResolveRef.current = null
+        }
+      }, 10_000)
+    })
+  }, [recorderStatus, stopMediaRecorder])
 
   const { members: workspaceMembers } = useWorkspaceMembers(
     meeting.workspaceId,
@@ -322,88 +539,110 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
     return () => window.clearInterval(id)
   }, [])
 
-  const mixTrack = useCallback((track?: MediaStreamTrack | null) => {
-    const ctx = audioCtxRef.current
-    const dest = audioDestRef.current
-    if (!ctx || !dest || !track || track.kind !== 'audio') return
-    if (mixedTrackIdsRef.current.has(track.id)) return
-    try {
-      ctx.createMediaStreamSource(new MediaStream([track])).connect(dest)
-      mixedTrackIdsRef.current.add(track.id)
-    } catch {
-      // ignore tracks that cannot be mixed
-    }
-  }, [])
+  // Load media devices when settings popover opens
+  useEffect(() => {
+    if (!showSettings || !navigator.mediaDevices?.enumerateDevices) return
+    navigator.mediaDevices
+      .enumerateDevices()
+      .then((list) => {
+        setAudioDevices(list.filter((d) => d.kind === 'audioinput'))
+        setVideoDevices(list.filter((d) => d.kind === 'videoinput'))
+      })
+      .catch(() => {})
+  }, [showSettings])
 
-  const startRecording = useCallback(() => {
-    const dest = audioDestRef.current
-    if (!dest || recorderRef.current?.state === 'recording') return
-    try {
-      void audioCtxRef.current?.resume()
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/webm')
-          ? 'audio/webm'
-          : ''
-      const recorder = new MediaRecorder(
-        dest.stream,
-        mimeType ? { mimeType } : undefined
-      )
-      chunksRef.current = []
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data)
+  // Live Captions via Web Speech API (broadcast over LiveKit DataChannel)
+  useEffect(() => {
+    if (!captionsEnabled || connectionState !== 'connected') {
+      speechRecRef.current?.stop()
+      speechRecRef.current = null
+      return
+    }
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown })
+        .webkitSpeechRecognition
+    if (!SpeechRec) {
+      setDeviceNotice('Live captions are not supported in this browser.')
+      setCaptionsEnabled(false)
+      return
+    }
+    const rec = new SpeechRec() as {
+      continuous: boolean
+      interimResults: boolean
+      onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null
+      onerror: (() => void) | null
+      onend: (() => void) | null
+      start: () => void
+      stop: () => void
+    }
+    rec.continuous = true
+    rec.interimResults = true
+    rec.onresult = (ev) => {
+      const last = ev.results[ev.results.length - 1]
+      const text = last?.[0]?.transcript?.trim()
+      if (!text) return
+      const lp = roomRef.current?.localParticipant
+      const senderName = lp?.name || 'You'
+      setLiveCaption({
+        id: `cap_${Date.now()}`,
+        senderName,
+        text,
+        timestamp: Date.now(),
+      })
+      if (lp) {
+        void lp
+          .publishData(
+            new TextEncoder().encode(JSON.stringify({ type: 'caption', text })),
+            { reliable: false }
+          )
+          .catch(() => {})
       }
-      recorder.start(2000)
-      recorderRef.current = recorder
-      recordStartRef.current = Date.now()
-      setRecordingSeconds(0)
-      setIsRecording(true)
-      recordTimerRef.current = window.setInterval(() => {
-        setRecordingSeconds(Math.round((Date.now() - recordStartRef.current) / 1000))
-      }, 1000)
+    }
+    rec.onerror = () => {}
+    rec.onend = () => {
+      if (captionsEnabled && speechRecRef.current === rec) {
+        try {
+          rec.start()
+        } catch {
+          // ignore restart race
+        }
+      }
+    }
+    try {
+      rec.start()
+      speechRecRef.current = rec
     } catch {
-      setDeviceNotice('Audio recording is not supported in this browser.')
+      setCaptionsEnabled(false)
     }
+    return () => {
+      speechRecRef.current = null
+      try {
+        rec.stop()
+      } catch {
+        // ignore
+      }
+    }
+  }, [captionsEnabled, connectionState])
+
+  // Auto-fade old caption after 5s
+  useEffect(() => {
+    if (!liveCaption) return
+    const t = window.setTimeout(() => setLiveCaption(null), 5000)
+    return () => window.clearTimeout(t)
+  }, [liveCaption])
+
+  const pushReaction = useCallback((emoji: string, senderName: string) => {
+    const id = `rx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+    const leftPct = 15 + Math.random() * 70
+    setFloatingReactions((prev) => [...prev, { id, emoji, senderName, leftPct }])
+    window.setTimeout(() => {
+      setFloatingReactions((prev) => prev.filter((r) => r.id !== id))
+    }, 2800)
   }, [])
 
-  /** Stops the recorder and resolves with the captured audio (or null when nothing was captured). */
-  const stopRecording = useCallback(async (): Promise<{
-    blob: Blob
-    seconds: number
-  } | null> => {
-    const recorder = recorderRef.current
-    if (recordTimerRef.current) {
-      window.clearInterval(recordTimerRef.current)
-      recordTimerRef.current = null
-    }
-    if (!recorder || recorder.state === 'inactive') {
-      setIsRecording(false)
-      return null
-    }
-    const blob = await new Promise<Blob>((resolve) => {
-      recorder.onstop = () =>
-        resolve(
-          new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' })
-        )
-      recorder.stop()
-    })
-    recorderRef.current = null
-    setIsRecording(false)
-    const seconds = Math.round((Date.now() - recordStartRef.current) / 1000)
-    return blob.size > 2048 ? { blob, seconds } : null
-  }, [])
-
-  const saveRecording = useCallback(async () => {
-    const result = await stopRecording()
-    if (!result) return
-    await onUploadRecording({
-      audio: result.blob,
-      filename: `${meeting.id}-${Date.now()}.webm`,
-      durationSeconds: result.seconds,
-    })
-  }, [meeting.id, onUploadRecording, stopRecording])
-
-  // Connect to the LiveKit room with the backend-issued token
+  // Connect to LiveKit room
   useEffect(() => {
     let cancelled = false
     const room = new Room({ adaptiveStream: true, dynacast: true })
@@ -415,21 +654,22 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
     room.on(RoomEvent.TrackUnpublished, forceUpdate)
     room.on(RoomEvent.TrackMuted, forceUpdate)
     room.on(RoomEvent.TrackUnmuted, forceUpdate)
+    room.on(RoomEvent.TrackSubscribed, (_track: RemoteTrack) => forceUpdate())
     room.on(RoomEvent.TrackUnsubscribed, forceUpdate)
+    room.on(RoomEvent.LocalTrackPublished, forceUpdate)
     room.on(RoomEvent.LocalTrackUnpublished, forceUpdate)
-    room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
-      if (track.kind === Track.Kind.Audio) mixTrack(track.mediaStreamTrack)
-      forceUpdate()
-    })
-    room.on(RoomEvent.LocalTrackPublished, (pub) => {
-      if (pub.track?.kind === Track.Kind.Audio) mixTrack(pub.track.mediaStreamTrack)
-      forceUpdate()
-    })
     room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
       setActiveSpeakers(new Set(speakers.map((s) => s.identity)))
     })
-    room.on(RoomEvent.Disconnected, () => {
-      if (!cancelled) forceUpdate()
+    room.on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
+      if (cancelled) return
+      if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
+        setConnectionState('error')
+        setConnectionError(
+          'You were removed from this meeting by the creator. You cannot rejoin for 5 minutes.'
+        )
+      }
+      forceUpdate()
     })
     room.on(
       RoomEvent.DataReceived,
@@ -439,14 +679,16 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
             type?: string
             text?: string
             raised?: boolean
+            emoji?: string
           }
+          const senderName = participant?.name || 'Participant'
           if (decoded.type === 'chat' && decoded.text) {
             setChatMessages((prev) => [
               ...prev,
               {
                 id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 senderIdentity: participant?.identity || 'unknown',
-                senderName: participant?.name || 'Participant',
+                senderName,
                 text: decoded.text as string,
                 timestamp: Date.now(),
               },
@@ -457,6 +699,15 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
               ...prev,
               [participant.identity]: Boolean(decoded.raised),
             }))
+          } else if (decoded.type === 'reaction' && decoded.emoji) {
+            pushReaction(decoded.emoji, senderName)
+          } else if (decoded.type === 'caption' && decoded.text) {
+            setLiveCaption({
+              id: `cap_${Date.now()}`,
+              senderName,
+              text: decoded.text,
+              timestamp: Date.now(),
+            })
           }
         } catch {
           // ignore non-JSON payloads
@@ -472,26 +723,10 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
         if (cancelled) return
         setServerUrlUsed(tokenRes.serverUrl)
 
-        // Audio mixer used for the meeting recording
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext
-        const ctx = new AudioCtx()
-        audioCtxRef.current = ctx
-        audioDestRef.current = ctx.createMediaStreamDestination()
-        mixedTrackIdsRef.current.clear()
-
         await room.connect(tokenRes.serverUrl, tokenRes.token)
         if (cancelled) {
           await room.disconnect()
           return
-        }
-
-        for (const rp of room.remoteParticipants.values()) {
-          for (const pub of rp.audioTrackPublications.values()) {
-            mixTrack(pub.track?.mediaStreamTrack)
-          }
         }
 
         if (initialMic) {
@@ -514,10 +749,9 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
         setConnectionState('connected')
         forceUpdate()
 
-        // The host's device records the meeting audio automatically
         if (isHost && !autoRecordStartedRef.current) {
           autoRecordStartedRef.current = true
-          startRecording()
+          beginRecording()
         }
       } catch (err) {
         if (cancelled) return
@@ -534,10 +768,7 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
     return () => {
       cancelled = true
       if (recordTimerRef.current) window.clearInterval(recordTimerRef.current)
-      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-        recorderRef.current.stop()
-      }
-      void audioCtxRef.current?.close().catch(() => {})
+      speechRecRef.current?.stop()
       void room.disconnect()
       roomRef.current = null
     }
@@ -590,20 +821,45 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
     setHandRaised(next)
     setRaisedHands((prev) => ({ ...prev, [lp.identity]: next }))
     await lp
-      .publishData(new TextEncoder().encode(JSON.stringify({ type: 'hand', raised: next })), {
-        reliable: true,
-      })
+      .publishData(
+        new TextEncoder().encode(JSON.stringify({ type: 'hand', raised: next })),
+        { reliable: true }
+      )
       .catch(() => {})
   }
 
+  const sendReaction = async (emoji: string) => {
+    const lp = roomRef.current?.localParticipant
+    pushReaction(emoji, lp?.name || 'You')
+    setShowReactions(false)
+    if (lp) {
+      await lp
+        .publishData(
+          new TextEncoder().encode(JSON.stringify({ type: 'reaction', emoji })),
+          { reliable: true }
+        )
+        .catch(() => {})
+    }
+  }
+
+  const switchDevice = async (kind: 'audioinput' | 'videoinput', deviceId: string) => {
+    const room = roomRef.current
+    if (!room || !deviceId) return
+    try {
+      await room.switchActiveDevice(kind, deviceId)
+      if (kind === 'audioinput') setSelectedAudioId(deviceId)
+      else setSelectedVideoId(deviceId)
+    } catch {
+      setDeviceNotice('Could not switch media device.')
+    }
+  }
+
   const toggleRecording = async () => {
+    if (!isHost) return
     if (isRecording) {
-      setLeavingStatus('')
-      await saveRecording().catch(() =>
-        setDeviceNotice('Could not save the recording. Please try again.')
-      )
+      await finishRecordingAndAwaitUpload()
     } else {
-      startRecording()
+      beginRecording()
     }
   }
 
@@ -631,6 +887,18 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
     setChatInput('')
   }
 
+  const copyMeetingLink = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        `${window.location.origin}/meetings/${meeting.ref || meeting.id}?join=1`
+      )
+      setCopiedLink(true)
+      setTimeout(() => setCopiedLink(false), 2000)
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
   const openPanel = (next: SidePanel) => {
     setPanel((prev) => (prev === next ? 'none' : next))
     if (next === 'chat') setUnreadChat(0)
@@ -640,16 +908,49 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
     if (isLeaving) return
     setIsLeaving(true)
     try {
-      if (recorderRef.current) {
-        setLeavingStatus('Saving meeting recording...')
-        await saveRecording().catch(() => {})
+      if (isRecording) {
+        setLeavingStatus('Saving meeting audio recording...')
+        await finishRecordingAndAwaitUpload().catch(() => {})
       }
-      setLeavingStatus('Leaving...')
+      setLeavingStatus('Leaving meeting...')
       await roomRef.current?.disconnect().catch(() => {})
       await onLeave()
     } finally {
       setIsLeaving(false)
     }
+  }
+
+  // Draggable PiP pointer handlers
+  const handlePipPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const card = pipCardRef.current
+    if (!card) return
+    const rect = card.getBoundingClientRect()
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: rect.left,
+      origY: rect.top,
+    }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+
+  const handlePipPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    const card = pipCardRef.current
+    if (!drag || !card) return
+    const dx = e.clientX - drag.startX
+    const dy = e.clientY - drag.startY
+    const maxX = Math.max(8, window.innerWidth - card.offsetWidth - 8)
+    const maxY = Math.max(8, window.innerHeight - card.offsetHeight - 8)
+    setPipPos({
+      x: Math.min(maxX, Math.max(8, drag.origX + dx)),
+      y: Math.min(maxY, Math.max(8, drag.origY + dy)),
+    })
+  }
+
+  const handlePipPointerUp = () => {
+    dragRef.current = null
   }
 
   const room = roomRef.current
@@ -673,14 +974,217 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
     }
   }
 
+  // Spotlight participant (pinned, or active speaker when in spotlight mode)
+  const spotlightTile = useMemo(() => {
+    if (pinnedIdentity) {
+      return tiles.find((t) => t.participant.identity === pinnedIdentity) || null
+    }
+    if (layoutMode === 'spotlight' && tiles.length > 1) {
+      return (
+        tiles.find((t) => activeSpeakers.has(t.participant.identity)) ||
+        tiles.find((t) => !t.isLocal) ||
+        tiles[0] ||
+        null
+      )
+    }
+    return null
+  }, [activeSpeakers, layoutMode, pinnedIdentity, tiles])
+
   const rosterIds = useMemo(() => new Set(roster.map((p) => p.userId)), [roster])
   const invitableMembers = workspaceMembers.filter((m) => !rosterIds.has(m.userId))
 
+  // Featured participant for minimized floating PiP card
+  const pipFeaturedTile =
+    tiles.find((t) => activeSpeakers.has(t.participant.identity)) ||
+    tiles.find((t) => !t.isLocal) ||
+    tiles[0] ||
+    null
+
+  // ---------------------------------------------------------------------------
+  // MINIMIZED FLOATING DRAGGABLE MINI-WINDOW (User clicked "Back" to App)
+  // ---------------------------------------------------------------------------
+  if (isMinimized) {
+    return (
+      <div
+        ref={pipCardRef}
+        style={
+          pipPos
+            ? { left: `${pipPos.x}px`, top: `${pipPos.y}px` }
+            : undefined
+        }
+        className={cn(
+          'fixed z-[55] w-80 sm:w-96 rounded-2xl border border-primary/40 bg-gradient-to-br from-card via-card to-primary/10 shadow-2xl overflow-hidden flex flex-col select-none animate-in zoom-in-95 duration-200',
+          !pipPos && 'bottom-24 right-5 sm:right-6'
+        )}
+      >
+        {/* Draggable header bar */}
+        <div
+          onPointerDown={handlePipPointerDown}
+          onPointerMove={handlePipPointerMove}
+          onPointerUp={handlePipPointerUp}
+          onPointerCancel={handlePipPointerUp}
+          className="px-3 py-2 border-b border-border/70 bg-muted/50 backdrop-blur-sm flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <GripHorizontal className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <span className="h-2 w-2 rounded-full bg-primary animate-pulse shrink-0" />
+            <span className="text-xs font-bold text-foreground truncate">
+              {meeting.title}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isRecording && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
+                <Circle className="h-2 w-2 fill-current animate-pulse" />
+                {formatDuration(recordingSeconds)}
+              </span>
+            )}
+            <Tooltip content="Return to full screen">
+              <button
+                type="button"
+                onClick={onMaximize}
+                className="h-7 w-7 rounded-lg hover:bg-muted flex items-center justify-center text-foreground"
+                aria-label="Maximize meeting"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          </div>
+        </div>
+
+        {/* Mini live tile */}
+        <div className="h-44 p-2.5 bg-gradient-to-br from-background/60 via-primary/5 to-accent/10">
+          {pipFeaturedTile ? (
+            <ParticipantTile
+              participant={pipFeaturedTile.participant}
+              isLocal={pipFeaturedTile.isLocal}
+              isSpeaking={activeSpeakers.has(pipFeaturedTile.participant.identity)}
+              isHandRaised={Boolean(raisedHands[pipFeaturedTile.participant.identity])}
+              isHost={pipFeaturedTile.participant.identity === meeting.host.id}
+              isPinned={false}
+              compact
+            />
+          ) : (
+            <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
+              {connectionState === 'connecting' ? 'Connecting...' : 'Meeting active'}
+            </div>
+          )}
+        </div>
+
+        {/* Hidden audio elements for non-featured remote participants so audio never drops */}
+        <div className="hidden">
+          {tiles
+            .filter(
+              (t) =>
+                !t.isLocal &&
+                t.participant.identity !== pipFeaturedTile?.participant.identity
+            )
+            .map((t) => (
+              <ParticipantTile
+                key={t.participant.identity}
+                participant={t.participant}
+                isLocal={false}
+                isSpeaking={false}
+                isHandRaised={false}
+                isHost={false}
+                isPinned={false}
+                compact
+              />
+            ))}
+        </div>
+
+        {/* Mini quick controls */}
+        <div className="px-3 py-2 border-t border-border/70 bg-card/90 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-muted-foreground">
+            {tiles.length || 1} in call
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void toggleMic()}
+              className={cn(
+                'h-8 w-8 rounded-full border flex items-center justify-center transition-colors',
+                micEnabled
+                  ? 'bg-card text-foreground border-border hover:bg-muted'
+                  : 'bg-destructive text-destructive-foreground border-destructive'
+              )}
+              aria-label={micEnabled ? 'Mute' : 'Unmute'}
+            >
+              {micEnabled ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleCam()}
+              className={cn(
+                'h-8 w-8 rounded-full border flex items-center justify-center transition-colors',
+                camEnabled
+                  ? 'bg-card text-foreground border-border hover:bg-muted'
+                  : 'bg-muted text-muted-foreground border-border'
+              )}
+              aria-label={camEnabled ? 'Camera off' : 'Camera on'}
+            >
+              {camEnabled ? (
+                <Video className="h-3.5 w-3.5" />
+              ) : (
+                <VideoOff className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <ThemeButton
+              variant="outline"
+              size="sm"
+              className="h-8 px-2.5 text-xs"
+              onClick={onMaximize}
+            >
+              Expand
+            </ThemeButton>
+            <button
+              type="button"
+              onClick={() => void handleLeave()}
+              disabled={isLeaving}
+              className="h-8 w-8 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center hover:opacity-90 disabled:opacity-50"
+              aria-label="Leave meeting"
+            >
+              {isLeaving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <PhoneOff className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // ---------------------------------------------------------------------------
+  // FULL-SCREEN GOOGLE MEET STYLE ROOM WITH SOLID GRADIENT BACKGROUND
+  // ---------------------------------------------------------------------------
   return (
-    <div className="fixed inset-0 z-[60] bg-background flex flex-col overflow-hidden animate-in fade-in-0 duration-200">
-      {/* Top bar */}
-      <div className="shrink-0 h-14 px-4 sm:px-6 flex items-center justify-between gap-3">
+    <div
+      style={{
+        backgroundImage:
+          'linear-gradient(135deg, var(--background) 0%, var(--card) 45%, var(--brand-100) 100%)',
+      }}
+      className="fixed inset-0 z-[60] bg-background flex flex-col overflow-hidden animate-in fade-in-0 duration-200"
+    >
+      {/* Top bar with Back to App (Minimize to Draggable PiP) */}
+      <div className="relative z-10 shrink-0 h-14 px-4 sm:px-6 flex items-center justify-between gap-3 border-b border-border bg-card">
         <div className="flex items-center gap-2.5 min-w-0">
+          <Tooltip content="Back to App (keep meeting floating)">
+            <ThemeButton
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 px-2.5 text-xs rounded-full shrink-0"
+              leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+              onClick={onMinimize}
+            >
+              <span className="hidden sm:inline">Back to App</span>
+            </ThemeButton>
+          </Tooltip>
+
+          <span className="h-4 w-px bg-border/70 hidden sm:block" />
+
           <span
             className={cn(
               'h-2.5 w-2.5 rounded-full shrink-0',
@@ -691,21 +1195,58 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
                   : 'bg-destructive'
             )}
           />
-          <span className="text-sm font-semibold text-foreground truncate">
+          <span className="text-sm font-bold text-foreground truncate">
             {meeting.title}
           </span>
         </div>
-        {isRecording && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-destructive/15 border border-destructive/30 px-3 py-1 text-xs font-semibold text-destructive">
-            <Circle className="h-2.5 w-2.5 fill-current animate-pulse" />
-            Recording {formatDuration(recordingSeconds)}
-          </span>
-        )}
+
+        <div className="flex items-center gap-2 shrink-0">
+          {isRecording && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-destructive/15 border border-destructive/30 px-3 py-1 text-xs font-semibold text-destructive">
+              <Circle className="h-2.5 w-2.5 fill-current animate-pulse" />
+              REC {formatDuration(recordingSeconds)}
+            </span>
+          )}
+          <ThemeButton
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-full text-xs hidden md:inline-flex"
+            leftIcon={
+              copiedLink ? (
+                <Check className="h-3.5 w-3.5 text-primary" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )
+            }
+            onClick={() => void copyMeetingLink()}
+          >
+            {copiedLink ? 'Copied' : 'Copy Link'}
+          </ThemeButton>
+        </div>
       </div>
 
-      {/* Stage + side panel */}
-      <div className="flex-1 min-h-0 flex gap-3 px-3 sm:px-6 pb-3 relative">
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3">
+      {/* Stage + Side Panel */}
+      <div className="relative z-10 flex-1 min-h-0 flex gap-3 px-3 sm:px-6 py-3">
+        <div className="relative flex-1 min-w-0 min-h-0 flex flex-col gap-3">
+          {/* Floating Emoji Reactions Layer */}
+          {floatingReactions.length > 0 && (
+            <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+              {floatingReactions.map((r) => (
+                <div
+                  key={r.id}
+                  style={{ left: `${r.leftPct}%` }}
+                  className="absolute bottom-6 flex flex-col items-center animate-in fade-in-0 slide-in-from-bottom-12 duration-700"
+                >
+                  <span className="text-3xl drop-shadow-md">{r.emoji}</span>
+                  <span className="mt-0.5 rounded-full bg-background/80 border border-border px-2 py-0.5 text-[10px] font-medium text-foreground">
+                    {r.senderName}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
           {connectionState === 'connecting' && (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center">
               <Spinner size="lg" />
@@ -718,7 +1259,7 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
 
           {connectionState === 'error' && (
             <div className="flex-1 flex items-center justify-center">
-              <div className="max-w-md rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center space-y-3">
+              <div className="max-w-md rounded-2xl border border-destructive/30 bg-card/90 backdrop-blur-md p-6 text-center space-y-3 shadow-xl">
                 <div className="h-11 w-11 rounded-full bg-destructive/15 text-destructive flex items-center justify-center mx-auto">
                   <AlertCircle className="h-5 w-5" />
                 </div>
@@ -771,11 +1312,72 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
                           isSpeaking={activeSpeakers.has(participant.identity)}
                           isHandRaised={Boolean(raisedHands[participant.identity])}
                           isHost={participant.identity === meeting.host.id}
+                          isPinned={pinnedIdentity === participant.identity}
+                          onTogglePin={() =>
+                            setPinnedIdentity((prev) =>
+                              prev === participant.identity ? null : participant.identity
+                            )
+                          }
                           compact
                         />
                       </div>
                     ))}
                   </div>
+                </>
+              ) : spotlightTile ? (
+                <>
+                  <div className="flex-1 min-h-0">
+                    <ParticipantTile
+                      participant={spotlightTile.participant}
+                      isLocal={spotlightTile.isLocal}
+                      isSpeaking={activeSpeakers.has(spotlightTile.participant.identity)}
+                      isHandRaised={Boolean(
+                        raisedHands[spotlightTile.participant.identity]
+                      )}
+                      isHost={spotlightTile.participant.identity === meeting.host.id}
+                      isPinned={pinnedIdentity === spotlightTile.participant.identity}
+                      onTogglePin={() =>
+                        setPinnedIdentity((prev) =>
+                          prev === spotlightTile.participant.identity
+                            ? null
+                            : spotlightTile.participant.identity
+                        )
+                      }
+                    />
+                  </div>
+                  {tiles.length > 1 && (
+                    <div className="shrink-0 h-28 sm:h-32 flex gap-2 overflow-x-auto custom-scrollbar">
+                      {tiles
+                        .filter(
+                          (t) =>
+                            t.participant.identity !==
+                            spotlightTile.participant.identity
+                        )
+                        .map(({ participant, isLocal }) => (
+                          <div
+                            key={participant.identity}
+                            className="h-full aspect-video shrink-0"
+                          >
+                            <ParticipantTile
+                              participant={participant}
+                              isLocal={isLocal}
+                              isSpeaking={activeSpeakers.has(participant.identity)}
+                              isHandRaised={Boolean(raisedHands[participant.identity])}
+                              isHost={participant.identity === meeting.host.id}
+                              isPinned={pinnedIdentity === participant.identity}
+                              onTogglePin={() =>
+                                setPinnedIdentity((prev) =>
+                                  prev === participant.identity
+                                    ? null
+                                    : participant.identity
+                                )
+                              }
+                              compact
+                            />
+                          </div>
+                        ))}
+                    </div>
+                  )}
                 </>
               ) : (
                 <div
@@ -786,13 +1388,22 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
                   )}
                 >
                   {tiles.map(({ participant, isLocal }) => (
-                    <div key={participant.identity} className="min-h-0 aspect-video lg:aspect-auto">
+                    <div
+                      key={participant.identity}
+                      className="min-h-0 aspect-video lg:aspect-auto"
+                    >
                       <ParticipantTile
                         participant={participant}
                         isLocal={isLocal}
                         isSpeaking={activeSpeakers.has(participant.identity)}
                         isHandRaised={Boolean(raisedHands[participant.identity])}
                         isHost={participant.identity === meeting.host.id}
+                        isPinned={pinnedIdentity === participant.identity}
+                        onTogglePin={() =>
+                          setPinnedIdentity((prev) =>
+                            prev === participant.identity ? null : participant.identity
+                          )
+                        }
                       />
                     </div>
                   ))}
@@ -801,8 +1412,20 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
             </>
           )}
 
+          {/* Live Captions Bar (CC) */}
+          {liveCaption && (
+            <div className="shrink-0 mx-auto max-w-2xl rounded-xl bg-background/85 backdrop-blur-md border border-border px-4 py-2 text-center shadow-lg">
+              <span className="text-[11px] font-bold text-primary mr-2">
+                {liveCaption.senderName}:
+              </span>
+              <span className="text-xs sm:text-sm text-foreground">
+                {liveCaption.text}
+              </span>
+            </div>
+          )}
+
           {deviceNotice && (
-            <div className="shrink-0 rounded-xl border border-border bg-card px-3.5 py-2 text-xs text-foreground flex items-center justify-between gap-2">
+            <div className="shrink-0 rounded-xl border border-border bg-card/90 px-3.5 py-2 text-xs text-foreground flex items-center justify-between gap-2">
               <span>{deviceNotice}</span>
               <button
                 type="button"
@@ -816,12 +1439,14 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
           )}
         </div>
 
-        {/* Side panel */}
+        {/* Side panel: Chat / People */}
         {panel !== 'none' && (
-          <aside className="absolute inset-x-3 top-0 bottom-3 z-10 sm:inset-x-auto sm:right-6 lg:static lg:w-96 shrink-0 rounded-2xl border border-border bg-card shadow-xl flex flex-col overflow-hidden animate-in slide-in-from-right-4 duration-200 sm:w-96">
+          <aside className="absolute inset-x-3 top-3 bottom-3 z-20 sm:inset-x-auto sm:right-6 lg:static lg:w-96 shrink-0 rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-xl flex flex-col overflow-hidden animate-in slide-in-from-right-4 duration-200 sm:w-96">
             <div className="shrink-0 px-4 py-3 border-b border-border flex items-center justify-between">
               <h2 className="text-sm font-bold text-foreground">
-                {panel === 'chat' ? 'In-call messages' : `People (${tiles.length || roster.length})`}
+                {panel === 'chat'
+                  ? 'In-call messages'
+                  : `People (${tiles.length || roster.length})`}
               </h2>
               <button
                 type="button"
@@ -838,8 +1463,7 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
                 <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5 custom-scrollbar">
                   {chatMessages.length === 0 ? (
                     <p className="text-xs text-muted-foreground text-center py-10 px-4">
-                      Messages are visible to everyone in the call and are not saved after
-                      the meeting.
+                      Messages are visible to everyone in the call.
                     </p>
                   ) : (
                     chatMessages.map((m) => (
@@ -949,23 +1573,27 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
                           </div>
                         </div>
                       </div>
-                      {isHostOrAdmin &&
-                        p.isOnline &&
+                      {isHost &&
                         p.role !== 'host' &&
                         p.userId !== currentUserId && (
                           <div className="flex items-center gap-1 shrink-0">
-                            <Tooltip content="Mute">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void onMuteParticipant({ identity: p.userId, muted: true })
-                                }
-                                className="h-7 w-7 rounded-full border border-border hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground"
-                              >
-                                <VolumeX className="h-3.5 w-3.5" />
-                              </button>
-                            </Tooltip>
-                            <Tooltip content="Remove from call">
+                            {p.isOnline && (
+                              <Tooltip content="Mute">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void onMuteParticipant({
+                                      identity: p.userId,
+                                      muted: true,
+                                    })
+                                  }
+                                  className="h-7 w-7 rounded-full border border-border hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground"
+                                >
+                                  <VolumeX className="h-3.5 w-3.5" />
+                                </button>
+                              </Tooltip>
+                            )}
+                            <Tooltip content="Remove from meeting (5-min rejoin block)">
                               <button
                                 type="button"
                                 onClick={() => void onRemoveParticipant(p.userId)}
@@ -985,16 +1613,85 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
         )}
       </div>
 
-      {/* Bottom control bar */}
-      <div className="shrink-0 h-20 px-3 sm:px-6 grid grid-cols-3 items-center gap-2 border-t border-border bg-card/60 backdrop-blur-sm">
-        <div className="hidden sm:flex flex-col min-w-0">
+      {/* Bottom Google Meet Control Dock */}
+      <div className="relative z-20 shrink-0 min-h-20 px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card">
+        <div className="hidden lg:flex flex-col min-w-0">
           <span className="text-sm font-semibold text-foreground">
             {clock.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </span>
-          <span className="text-[11px] text-muted-foreground truncate">{meeting.title}</span>
+          <span className="text-[11px] text-muted-foreground truncate max-w-[200px]">
+            {meeting.title}
+          </span>
         </div>
 
-        <div className="col-span-3 sm:col-span-1 flex items-center justify-center gap-2 sm:gap-2.5">
+        {/* Center primary controls */}
+        <div className="relative flex-1 lg:flex-none flex flex-wrap items-center justify-center gap-2">
+          {/* Emoji Reaction Picker Popover */}
+          {showReactions && (
+            <div className="absolute bottom-14 left-1/2 -translate-x-1/2 rounded-full border border-border bg-card/95 backdrop-blur-md shadow-2xl px-2.5 py-1.5 flex items-center gap-1 animate-in fade-in-0 zoom-in-95 duration-150">
+              {REACTION_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => void sendReaction(emoji)}
+                  className="h-9 w-9 rounded-full hover:bg-muted text-xl flex items-center justify-center transition-transform hover:scale-125"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Device Settings Popover */}
+          {showSettings && (
+            <div className="absolute bottom-14 right-0 sm:left-1/2 sm:-translate-x-1/2 w-72 rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-2xl p-4 space-y-3 animate-in fade-in-0 zoom-in-95 duration-150">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground">
+                  Audio &amp; Video Devices
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowSettings(false)}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-medium text-muted-foreground">
+                  Microphone
+                </label>
+                <select
+                  value={selectedAudioId}
+                  onChange={(e) => void switchDevice('audioinput', e.target.value)}
+                  className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground"
+                >
+                  {audioDevices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || 'Default Microphone'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-medium text-muted-foreground">
+                  Camera
+                </label>
+                <select
+                  value={selectedVideoId}
+                  onChange={(e) => void switchDevice('videoinput', e.target.value)}
+                  className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground"
+                >
+                  {videoDevices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || 'Default Camera'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           <ControlButton
             label={micEnabled ? 'Turn off microphone' : 'Turn on microphone'}
             danger={!micEnabled}
@@ -1003,6 +1700,7 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
           >
             {micEnabled ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
           </ControlButton>
+
           <ControlButton
             label={camEnabled ? 'Turn off camera' : 'Turn on camera'}
             danger={!camEnabled}
@@ -1011,6 +1709,28 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
           >
             {camEnabled ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
           </ControlButton>
+
+          <ControlButton
+            label={captionsEnabled ? 'Turn off live captions' : 'Turn on live captions'}
+            active={captionsEnabled}
+            disabled={connectionState !== 'connected'}
+            onClick={() => setCaptionsEnabled((v) => !v)}
+          >
+            <Captions className="h-5 w-5" />
+          </ControlButton>
+
+          <ControlButton
+            label="Send reaction"
+            active={showReactions}
+            disabled={connectionState !== 'connected'}
+            onClick={() => {
+              setShowSettings(false)
+              setShowReactions((v) => !v)
+            }}
+          >
+            <Smile className="h-5 w-5" />
+          </ControlButton>
+
           <ControlButton
             label={screenSharing ? 'Stop presenting' : 'Present screen'}
             active={screenSharing}
@@ -1023,6 +1743,7 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
               <MonitorUp className="h-5 w-5" />
             )}
           </ControlButton>
+
           <ControlButton
             label={handRaised ? 'Lower hand' : 'Raise hand'}
             active={handRaised}
@@ -1031,35 +1752,68 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
           >
             <Hand className="h-5 w-5" />
           </ControlButton>
+
           <ControlButton
-            label={isRecording ? 'Stop & save recording' : 'Record meeting audio'}
-            active={isRecording}
-            disabled={connectionState !== 'connected' || isLeaving}
-            onClick={() => void toggleRecording()}
+            label={
+              layoutMode === 'grid'
+                ? 'Switch to Spotlight layout'
+                : 'Switch to Grid layout'
+            }
+            active={layoutMode === 'spotlight'}
+            disabled={connectionState !== 'connected'}
+            onClick={() => {
+              setPinnedIdentity(null)
+              setLayoutMode((m) => (m === 'grid' ? 'spotlight' : 'grid'))
+            }}
           >
-            <Circle className={cn('h-5 w-5', isRecording && 'fill-current')} />
+            <LayoutGrid className="h-5 w-5" />
           </ControlButton>
+
+          {/* Only the meeting creator can start/stop recording */}
+          {isHost && (
+            <ControlButton
+              label={isRecording ? 'Stop & save audio recording' : 'Record meeting audio'}
+              active={isRecording}
+              disabled={connectionState !== 'connected' || isLeaving}
+              onClick={() => void toggleRecording()}
+            >
+              <Circle className={cn('h-5 w-5', isRecording && 'fill-current')} />
+            </ControlButton>
+          )}
+
+          <ControlButton
+            label="Audio & video settings"
+            active={showSettings}
+            onClick={() => {
+              setShowReactions(false)
+              setShowSettings((v) => !v)
+            }}
+          >
+            <Settings2 className="h-5 w-5" />
+          </ControlButton>
+
           <Tooltip content="Leave meeting">
             <button
               type="button"
               aria-label="Leave meeting"
               onClick={() => void handleLeave()}
               disabled={isLeaving}
-              className="h-11 sm:h-12 px-5 rounded-full bg-destructive text-destructive-foreground border border-destructive flex items-center justify-center gap-2 hover:opacity-90 transition-opacity disabled:opacity-60 shrink-0"
+              className="h-11 sm:h-12 px-5 rounded-full bg-destructive text-destructive-foreground border border-destructive flex items-center justify-center gap-2 hover:opacity-90 transition-opacity disabled:opacity-60 shrink-0 cursor-pointer shadow-md"
             >
               {isLeaving ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
                 <PhoneOff className="h-5 w-5" />
               )}
-              <span className="hidden md:inline text-sm font-semibold">Leave</span>
+              <span className="hidden sm:inline text-sm font-semibold">Leave</span>
             </button>
           </Tooltip>
         </div>
 
-        <div className="hidden sm:flex items-center justify-end gap-2">
+        {/* Right utility controls */}
+        <div className="flex items-center justify-end gap-2">
           <ControlButton
-            label="People"
+            label="People & Invite"
             active={panel === 'people'}
             onClick={() => openPanel('people')}
           >
@@ -1067,7 +1821,7 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
           </ControlButton>
           <div className="relative">
             <ControlButton
-              label="Chat"
+              label="In-call chat"
               active={panel === 'chat'}
               onClick={() => openPanel('chat')}
             >
@@ -1084,11 +1838,11 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
 
       {/* Leaving overlay */}
       {isLeaving && (
-        <div className="absolute inset-0 z-20 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3">
+        <div className="absolute inset-0 z-30 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3">
           <Spinner size="lg" />
           <p className="text-sm font-semibold text-foreground">{leavingStatus}</p>
           <p className="text-xs text-muted-foreground">
-            Please keep this tab open until your recording is uploaded.
+            Saving your meeting audio for AI summary generation.
           </p>
         </div>
       )}

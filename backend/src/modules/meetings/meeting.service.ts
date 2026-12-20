@@ -274,6 +274,23 @@ export const MeetingService = {
     if (!meeting.isLive) {
       throw new HttpError(400, 'This meeting has already ended.')
     }
+
+    // Block recently removed participants for 5 minutes
+    const activeBan = await MeetingModel.getActiveKickBan(meeting.id, uid)
+    if (activeBan) {
+      const mins = Math.floor(activeBan.remainingSeconds / 60)
+      const secs = activeBan.remainingSeconds % 60
+      const waitLabel = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`
+      throw new HttpError(
+        403,
+        `You were removed from this meeting by the host. You can rejoin in ${waitLabel}.`,
+        {
+          code: 'MEETING_KICK_BAN',
+          kickedUntil: activeBan.kickedUntil,
+          remainingSeconds: activeBan.remainingSeconds,
+        }
+      )
+    }
     if (!isLiveKitConfigured()) {
       throw new HttpError(
         503,
@@ -463,16 +480,26 @@ export const MeetingService = {
     meetingId: string,
     identity: string,
     actingUserId?: string
-  ): Promise<{ success: boolean }> {
+  ): Promise<{ success: boolean; bannedUntil: string }> {
     const uid = requireUserId(actingUserId)
     const meeting = await MeetingModel.findById(meetingId)
     if (!meeting) throw new HttpError(404, 'Meeting not found')
-    if (meeting.host.id !== uid) await assertWorkspaceAdmin(meeting.workspaceId, uid)
-    if (identity === meeting.host.id) {
-      throw new HttpError(400, 'Cannot remove the meeting host.')
+    // Only the meeting creator can remove participants
+    if (meeting.host.id !== uid) {
+      throw new HttpError(
+        403,
+        'Only the creator of this meeting can remove participants.'
+      )
     }
-    await LiveKitAdmin.removeParticipant(meeting.livekitRoomName, identity)
-    return { success: true }
+    if (identity === meeting.host.id) {
+      throw new HttpError(400, 'Cannot remove the meeting creator.')
+    }
+
+    await LiveKitAdmin.removeParticipant(meeting.livekitRoomName, identity).catch(
+      () => {}
+    )
+    const bannedUntil = await MeetingModel.setKickBan(meeting.id, identity, 5)
+    return { success: true, bannedUntil }
   },
 
   async end(meetingId: string, actingUserId?: string): Promise<{ success: boolean }> {

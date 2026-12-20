@@ -57,5 +57,9 @@ meetingsRouter.post(
   validate({ body: generateSummaryBodySchema }),
   MeetingController.regenerateRecordingSummary
 )
+meetingsRouter.delete(
+  '/:meetingId/recordings/:recordingId',
+  MeetingController.deleteRecording
+)
 
 meetingsRouter.post('/:meetingId/end', MeetingController.end)

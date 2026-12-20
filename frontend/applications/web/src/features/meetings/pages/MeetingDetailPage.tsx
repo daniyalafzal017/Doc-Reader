@@ -6,27 +6,27 @@ import {
   Check,
   Copy,
   Layers,
+  Maximize2,
   Users,
   Video,
 } from 'lucide-react'
 import { Spinner, ThemeAvatar, ThemeButton, cn } from '@packages/library'
 import { useAuthStore } from '../../../store/useAuthStore'
+import { useActiveMeetingStore } from '../../../store/useActiveMeetingStore'
 import { useWorkspace } from '../../workspace/hooks/useWorkspace'
 import { useMeetingDetail } from '../hooks/useMeetings'
 import { appRoutes } from '../../../utils/routes'
 import { NotFoundPage } from '../../not-found/pages/NotFoundPage'
 import { InviteParticipantForm } from '../components/InviteParticipantForm'
-import { LiveKitMeetingRoom } from '../components/LiveKitMeetingRoom'
 import { MeetingLobby } from '../components/MeetingLobby'
 import { MeetingRecordingsPanel } from '../components/MeetingRecordingsPanel'
-
-type Stage = 'detail' | 'lobby' | 'room'
 
 export const MeetingDetailPage: FC = () => {
   const { meetingId } = useParams<{ meetingId: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const { user } = useAuthStore()
+  const { activeMeeting, enterMeeting, maximizeMeeting } = useActiveMeetingStore()
 
   const {
     meeting,
@@ -37,37 +37,31 @@ export const MeetingDetailPage: FC = () => {
     onlineCount,
     inviteParticipants,
     isInviting,
-    leaveMeeting,
-    muteParticipant,
-    removeParticipant,
-    uploadRecording,
-    isUploadingRecording,
     regenerateSummary,
     isRegeneratingSummary,
+    deleteRecording,
+    isDeletingRecording,
   } = useMeetingDetail(meetingId)
   const { workspace } = useWorkspace(meeting?.workspaceId)
 
-  const [stage, setStage] = useState<Stage>(() =>
-    searchParams.get('join') === '1' ? 'lobby' : 'detail'
-  )
-  const [devices, setDevices] = useState({ mic: true, cam: false })
+  const [inLobby, setInLobby] = useState(() => searchParams.get('join') === '1')
   const [copied, setCopied] = useState(false)
 
-  const isHostOrAdmin = Boolean(
-    user &&
-      meeting &&
-      (meeting.host.id === user.id ||
-        user.role === 'admin' ||
-        user.role === 'superadmin')
+  const isAlreadyInThisMeeting = Boolean(
+    activeMeeting && meeting && activeMeeting.id === meeting.id
   )
 
   const goToLobby = () => {
-    setStage('lobby')
+    if (isAlreadyInThisMeeting) {
+      maximizeMeeting()
+      return
+    }
+    setInLobby(true)
     setSearchParams({ join: '1' })
   }
 
-  const backToDetail = () => {
-    setStage('detail')
+  const exitLobby = () => {
+    setInLobby(false)
     setSearchParams({})
   }
 
@@ -108,44 +102,18 @@ export const MeetingDetailPage: FC = () => {
 
   const onlineParticipants = participants.filter((p) => p.isOnline)
 
-  // Meeting ended while the user was in the lobby/room
-  if (!meeting.isLive && stage !== 'detail') {
-    queueMicrotask(backToDetail)
-  }
-
-  if (meeting.isLive && stage === 'lobby') {
+  if (meeting.isLive && inLobby && !isAlreadyInThisMeeting) {
     return (
       <MeetingLobby
         meeting={meeting}
         userName={user?.name || 'You'}
         userAvatar={user?.avatar}
         onlineParticipants={onlineParticipants}
-        onBack={backToDetail}
+        onBack={exitLobby}
         onJoin={(opts) => {
-          setDevices(opts)
-          setStage('room')
-        }}
-      />
-    )
-  }
-
-  if (meeting.isLive && stage === 'room' && user) {
-    return (
-      <LiveKitMeetingRoom
-        meeting={meeting}
-        roster={participants}
-        currentUserId={user.id}
-        isHostOrAdmin={isHostOrAdmin}
-        initialMic={devices.mic}
-        initialCam={devices.cam}
-        onInvite={inviteParticipants}
-        isInviting={isInviting}
-        onMuteParticipant={muteParticipant}
-        onRemoveParticipant={removeParticipant}
-        onUploadRecording={uploadRecording}
-        onLeave={async () => {
-          await leaveMeeting().catch(() => {})
-          backToDetail()
+          setInLobby(false)
+          setSearchParams({})
+          enterMeeting(meeting, opts)
         }}
       />
     )
@@ -212,10 +180,16 @@ export const MeetingDetailPage: FC = () => {
             <ThemeButton
               variant="primary"
               size="sm"
-              leftIcon={<Video className="h-4 w-4" />}
+              leftIcon={
+                isAlreadyInThisMeeting ? (
+                  <Maximize2 className="h-4 w-4" />
+                ) : (
+                  <Video className="h-4 w-4" />
+                )
+              }
               onClick={goToLobby}
             >
-              Join meeting
+              {isAlreadyInThisMeeting ? 'Return to Call' : 'Join meeting'}
             </ThemeButton>
           )}
         </div>
@@ -224,13 +198,15 @@ export const MeetingDetailPage: FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-8">
           <MeetingRecordingsPanel
+            meetingTitle={meeting.title}
             recordings={meeting.recordings || []}
+            participants={participants}
             canAccess={Boolean(meeting.canAccessRecordings)}
             isLive={meeting.isLive}
-            onUpload={uploadRecording}
-            isUploading={isUploadingRecording}
             onRegenerate={regenerateSummary}
             isRegenerating={isRegeneratingSummary}
+            onDelete={deleteRecording}
+            isDeleting={isDeletingRecording}
           />
         </div>
 
