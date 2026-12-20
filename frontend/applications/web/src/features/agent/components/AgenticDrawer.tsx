@@ -250,10 +250,10 @@ export const AgenticDrawer: FC<AgenticDrawerProps> = ({ context }) => {
           role="dialog"
           aria-label="Agentic AI Assistant"
           className={cn(
-            'fixed z-50 bottom-20 left-3 right-3 sm:left-auto sm:right-6 sm:bottom-[5.25rem] bg-card border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-4 duration-200 transition-[width,height]',
+            'fixed z-50 bottom-[4.75rem] left-3 right-3 sm:left-auto sm:right-6 sm:bottom-[5.25rem] bg-card border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-4 duration-200 transition-[width,height]',
             isExpanded
-              ? 'sm:w-[560px] lg:w-[620px] h-[min(80vh,760px)] max-h-[calc(100vh-6.5rem)]'
-              : 'sm:w-[420px] lg:w-[460px] h-[min(72vh,620px)] max-h-[calc(100vh-6.5rem)]'
+              ? 'sm:w-[560px] lg:w-[620px] h-[min(78dvh,760px)] max-h-[calc(100dvh-6rem)]'
+              : 'sm:w-[420px] lg:w-[460px] h-[min(72dvh,620px)] max-h-[calc(100dvh-6rem)]'
           )}
         >
           {/* Header */}

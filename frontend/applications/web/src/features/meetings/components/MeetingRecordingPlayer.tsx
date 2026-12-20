@@ -144,7 +144,7 @@ export const MeetingRecordingPlayer: FC<MeetingRecordingPlayerProps> = ({
         backgroundImage:
           'linear-gradient(135deg, var(--background) 0%, var(--card) 50%, var(--brand-100) 100%)',
       }}
-      className="relative aspect-video w-full rounded-2xl border border-border bg-card overflow-hidden shadow-lg flex flex-col justify-between select-none group"
+      className="relative min-h-[270px] sm:min-h-0 sm:aspect-video w-full rounded-2xl border border-border bg-card overflow-hidden shadow-lg flex flex-col justify-between select-none group"
     >
       {recording.downloadUrl && (
         <audio
@@ -179,7 +179,7 @@ export const MeetingRecordingPlayer: FC<MeetingRecordingPlayerProps> = ({
       />
 
       {/* Top Meeting Video Header */}
-      <div className="relative z-10 px-4 py-3 flex items-center justify-between gap-2 bg-gradient-to-b from-background/80 to-transparent">
+      <div className="relative z-10 px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2 bg-gradient-to-b from-background/80 to-transparent">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 border border-primary/30 px-2.5 py-0.5 text-[10px] font-bold text-primary shrink-0">
             <Video className="h-3 w-3" />
@@ -198,10 +198,10 @@ export const MeetingRecordingPlayer: FC<MeetingRecordingPlayerProps> = ({
       {/* Center Meeting Stage with Participant Tiles */}
       <div
         onClick={() => void togglePlay()}
-        className="relative z-10 flex-1 min-h-0 px-4 sm:px-8 flex flex-col items-center justify-center gap-4 cursor-pointer"
+        className="relative z-10 flex-1 min-h-0 px-3 py-3 sm:px-8 flex flex-col items-center justify-center gap-3 sm:gap-4 cursor-pointer"
       >
-        <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
-          {shownParticipants.map((p, idx) => {
+        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6">
+          {shownParticipants.slice(0, 4).map((p, idx) => {
             const highlighted = isPlaying && idx === activeAvatarIndex
             return (
               <div
@@ -261,7 +261,7 @@ export const MeetingRecordingPlayer: FC<MeetingRecordingPlayerProps> = ({
       </div>
 
       {/* Bottom Video-Style Controls Bar */}
-      <div className="relative z-10 px-4 py-2.5 bg-card/85 backdrop-blur-md border-t border-border/60 space-y-2">
+      <div className="relative z-10 px-3 py-2 sm:px-4 sm:py-2.5 bg-card/90 backdrop-blur-md border-t border-border/60 space-y-1.5 sm:space-y-2">
         {/* Scrub timeline */}
         <div className="flex items-center gap-2.5">
           <span className="text-[10px] font-mono text-muted-foreground w-9 text-right shrink-0">

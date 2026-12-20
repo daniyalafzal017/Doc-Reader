@@ -93,7 +93,7 @@ const RecordingCard: FC<{
   return (
     <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
       {/* Header */}
-      <div className="px-5 py-4 border-b border-border/60 flex flex-wrap items-center justify-between gap-3">
+      <div className="px-3.5 py-3 sm:px-5 sm:py-4 border-b border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="h-10 w-10 rounded-xl bg-primary/10 border border-primary/25 text-primary flex items-center justify-center shrink-0">
             <FileAudio className="h-5 w-5" />
@@ -130,7 +130,7 @@ const RecordingCard: FC<{
         </div>
       </div>
 
-      <div className="p-5 space-y-5">
+      <div className="p-3.5 sm:p-5 space-y-4 sm:space-y-5">
         {/* Video-style Meeting Recording Stage */}
         <MeetingRecordingPlayer
           meetingTitle={meetingTitle}
@@ -175,7 +175,7 @@ const RecordingCard: FC<{
 
         {recording.status === 'ready' && summary && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-center gap-2">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-primary inline-flex items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5" /> AI Summary
@@ -185,15 +185,15 @@ const RecordingCard: FC<{
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 h-8">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 h-8 flex-1 sm:flex-initial">
                   <Globe className="h-3.5 w-3.5 text-primary shrink-0" />
                   <select
                     value={language}
                     onChange={(e) => void handleLanguageTranslate(e.target.value)}
                     disabled={isRegenerating}
                     aria-label="Summary language"
-                    className="bg-transparent text-xs font-medium text-foreground focus:outline-none cursor-pointer pr-1"
+                    className="w-full bg-transparent text-xs font-medium text-foreground focus:outline-none cursor-pointer pr-1"
                   >
                     {SUMMARY_LANGUAGES.map((l) => (
                       <option

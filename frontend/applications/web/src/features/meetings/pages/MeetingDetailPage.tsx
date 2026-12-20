@@ -165,21 +165,23 @@ export const MeetingDetailPage: FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
           <ThemeButton
             variant="outline"
             size="sm"
+            className="w-full sm:w-auto justify-center"
             leftIcon={
               copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />
             }
             onClick={() => void handleCopyLink()}
           >
-            {copied ? 'Link copied' : 'Copy meeting link'}
+            {copied ? 'Copied' : 'Copy Link'}
           </ThemeButton>
           {meeting.isLive && (
             <ThemeButton
               variant="primary"
               size="sm"
+              className="w-full sm:w-auto justify-center"
               leftIcon={
                 isAlreadyInThisMeeting ? (
                   <Maximize2 className="h-4 w-4" />
@@ -189,7 +191,7 @@ export const MeetingDetailPage: FC = () => {
               }
               onClick={goToLobby}
             >
-              {isAlreadyInThisMeeting ? 'Return to Call' : 'Join meeting'}
+              {isAlreadyInThisMeeting ? 'Return to Call' : 'Join Meeting'}
             </ThemeButton>
           )}
         </div>

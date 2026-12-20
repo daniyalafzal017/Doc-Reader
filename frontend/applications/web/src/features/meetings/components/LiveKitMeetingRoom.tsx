@@ -37,6 +37,7 @@ import {
   MicOff,
   MonitorOff,
   MonitorUp,
+  MoreVertical,
   PhoneOff,
   Pin,
   PinOff,
@@ -412,8 +413,9 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
   const [deviceNotice, setDeviceNotice] = useState<string | null>(null)
   const [copiedLink, setCopiedLink] = useState(false)
 
-  // Emoji reactions & live captions (Google Meet features)
+  // Emoji reactions, live captions, & mobile overflow menu
   const [showReactions, setShowReactions] = useState(false)
+  const [showMobileMore, setShowMobileMore] = useState(false)
   const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([])
   const [captionsEnabled, setCaptionsEnabled] = useState(false)
   const [liveCaption, setLiveCaption] = useState<CaptionItem | null>(null)
@@ -1013,8 +1015,8 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
             : undefined
         }
         className={cn(
-          'fixed z-[55] w-80 sm:w-96 rounded-2xl border border-primary/40 bg-gradient-to-br from-card via-card to-primary/10 shadow-2xl overflow-hidden flex flex-col select-none animate-in zoom-in-95 duration-200',
-          !pipPos && 'bottom-24 right-5 sm:right-6'
+          'fixed z-[55] w-[calc(100vw-1.5rem)] max-w-[340px] sm:w-96 sm:max-w-none rounded-2xl border border-primary/40 bg-gradient-to-br from-card via-card to-primary/10 shadow-2xl overflow-hidden flex flex-col select-none animate-in zoom-in-95 duration-200',
+          !pipPos && 'bottom-20 right-3 sm:bottom-24 sm:right-6'
         )}
       >
         {/* Draggable header bar */}
@@ -1439,9 +1441,9 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
           )}
         </div>
 
-        {/* Side panel: Chat / People */}
+        {/* Side panel: Chat / People (full-screen sheet on mobile, docked drawer on desktop) */}
         {panel !== 'none' && (
-          <aside className="absolute inset-x-3 top-3 bottom-3 z-20 sm:inset-x-auto sm:right-6 lg:static lg:w-96 shrink-0 rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-xl flex flex-col overflow-hidden animate-in slide-in-from-right-4 duration-200 sm:w-96">
+          <aside className="fixed inset-0 z-40 sm:absolute sm:inset-x-auto sm:top-3 sm:bottom-3 sm:right-6 sm:z-20 sm:w-96 lg:static lg:w-96 shrink-0 sm:rounded-2xl border-0 sm:border border-border bg-card shadow-xl flex flex-col overflow-hidden animate-in slide-in-from-right-4 duration-200">
             <div className="shrink-0 px-4 py-3 border-b border-border flex items-center justify-between">
               <h2 className="text-sm font-bold text-foreground">
                 {panel === 'chat'
@@ -1613,8 +1615,8 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
         )}
       </div>
 
-      {/* Bottom Google Meet Control Dock */}
-      <div className="relative z-20 shrink-0 min-h-20 px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card">
+      {/* Bottom Google Meet Control Dock (single-row on mobile with More menu; full bar on md+) */}
+      <div className="relative z-20 shrink-0 min-h-18 sm:min-h-20 px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2 border-t border-border bg-card">
         <div className="hidden lg:flex flex-col min-w-0">
           <span className="text-sm font-semibold text-foreground">
             {clock.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -1625,10 +1627,10 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
         </div>
 
         {/* Center primary controls */}
-        <div className="relative flex-1 lg:flex-none flex flex-wrap items-center justify-center gap-2">
+        <div className="relative flex-1 lg:flex-none flex items-center justify-center gap-2">
           {/* Emoji Reaction Picker Popover */}
           {showReactions && (
-            <div className="absolute bottom-14 left-1/2 -translate-x-1/2 rounded-full border border-border bg-card/95 backdrop-blur-md shadow-2xl px-2.5 py-1.5 flex items-center gap-1 animate-in fade-in-0 zoom-in-95 duration-150">
+            <div className="absolute bottom-14 left-1/2 -translate-x-1/2 rounded-full border border-border bg-card shadow-2xl px-2.5 py-1.5 flex items-center gap-1 animate-in fade-in-0 zoom-in-95 duration-150">
               {REACTION_EMOJIS.map((emoji) => (
                 <button
                   key={emoji}
@@ -1642,9 +1644,100 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
             </div>
           )}
 
+          {/* Mobile Overflow Controls Popover (< md) */}
+          {showMobileMore && (
+            <div className="md:hidden absolute bottom-14 right-0 w-60 rounded-2xl border border-border bg-card shadow-2xl p-2 space-y-1 animate-in fade-in-0 zoom-in-95 duration-150">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileMore(false)
+                  void toggleScreenShare()
+                }}
+                disabled={connectionState !== 'connected'}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                {screenSharing ? <MonitorOff className="h-4 w-4 text-primary" /> : <MonitorUp className="h-4 w-4" />}
+                <span>{screenSharing ? 'Stop presenting' : 'Present screen'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileMore(false)
+                  setCaptionsEnabled((v) => !v)
+                }}
+                disabled={connectionState !== 'connected'}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <Captions className={cn('h-4 w-4', captionsEnabled && 'text-primary')} />
+                <span>{captionsEnabled ? 'Turn off captions' : 'Live captions (CC)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileMore(false)
+                  setShowReactions(true)
+                }}
+                disabled={connectionState !== 'connected'}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <Smile className="h-4 w-4" />
+                <span>Send reaction</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileMore(false)
+                  void toggleHand()
+                }}
+                disabled={connectionState !== 'connected'}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <Hand className={cn('h-4 w-4', handRaised && 'text-primary')} />
+                <span>{handRaised ? 'Lower hand' : 'Raise hand'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileMore(false)
+                  setPinnedIdentity(null)
+                  setLayoutMode((m) => (m === 'grid' ? 'spotlight' : 'grid'))
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-muted"
+              >
+                <LayoutGrid className="h-4 w-4" />
+                <span>{layoutMode === 'grid' ? 'Spotlight view' : 'Grid view'}</span>
+              </button>
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileMore(false)
+                    void toggleRecording()
+                  }}
+                  disabled={connectionState !== 'connected' || isLeaving}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                >
+                  <Circle className={cn('h-4 w-4', isRecording && 'text-destructive fill-current')} />
+                  <span>{isRecording ? 'Stop & save recording' : 'Record audio'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileMore(false)
+                  setShowSettings(true)
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-muted"
+              >
+                <Settings2 className="h-4 w-4" />
+                <span>Audio &amp; video devices</span>
+              </button>
+            </div>
+          )}
+
           {/* Device Settings Popover */}
           {showSettings && (
-            <div className="absolute bottom-14 right-0 sm:left-1/2 sm:-translate-x-1/2 w-72 rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-2xl p-4 space-y-3 animate-in fade-in-0 zoom-in-95 duration-150">
+            <div className="absolute bottom-14 right-0 sm:left-1/2 sm:-translate-x-1/2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-card shadow-2xl p-4 space-y-3 animate-in fade-in-0 zoom-in-95 duration-150">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-foreground">
                   Audio &amp; Video Devices
@@ -1710,87 +1803,105 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
             {camEnabled ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
           </ControlButton>
 
-          <ControlButton
-            label={captionsEnabled ? 'Turn off live captions' : 'Turn on live captions'}
-            active={captionsEnabled}
-            disabled={connectionState !== 'connected'}
-            onClick={() => setCaptionsEnabled((v) => !v)}
-          >
-            <Captions className="h-5 w-5" />
-          </ControlButton>
-
-          <ControlButton
-            label="Send reaction"
-            active={showReactions}
-            disabled={connectionState !== 'connected'}
-            onClick={() => {
-              setShowSettings(false)
-              setShowReactions((v) => !v)
-            }}
-          >
-            <Smile className="h-5 w-5" />
-          </ControlButton>
-
-          <ControlButton
-            label={screenSharing ? 'Stop presenting' : 'Present screen'}
-            active={screenSharing}
-            disabled={connectionState !== 'connected'}
-            onClick={() => void toggleScreenShare()}
-          >
-            {screenSharing ? (
-              <MonitorOff className="h-5 w-5" />
-            ) : (
-              <MonitorUp className="h-5 w-5" />
-            )}
-          </ControlButton>
-
-          <ControlButton
-            label={handRaised ? 'Lower hand' : 'Raise hand'}
-            active={handRaised}
-            disabled={connectionState !== 'connected'}
-            onClick={() => void toggleHand()}
-          >
-            <Hand className="h-5 w-5" />
-          </ControlButton>
-
-          <ControlButton
-            label={
-              layoutMode === 'grid'
-                ? 'Switch to Spotlight layout'
-                : 'Switch to Grid layout'
-            }
-            active={layoutMode === 'spotlight'}
-            disabled={connectionState !== 'connected'}
-            onClick={() => {
-              setPinnedIdentity(null)
-              setLayoutMode((m) => (m === 'grid' ? 'spotlight' : 'grid'))
-            }}
-          >
-            <LayoutGrid className="h-5 w-5" />
-          </ControlButton>
-
-          {/* Only the meeting creator can start/stop recording */}
-          {isHost && (
+          {/* Desktop-only direct secondary controls (grouped into More menu on mobile) */}
+          <div className="hidden md:flex items-center gap-2">
             <ControlButton
-              label={isRecording ? 'Stop & save audio recording' : 'Record meeting audio'}
-              active={isRecording}
-              disabled={connectionState !== 'connected' || isLeaving}
-              onClick={() => void toggleRecording()}
+              label={captionsEnabled ? 'Turn off live captions' : 'Turn on live captions'}
+              active={captionsEnabled}
+              disabled={connectionState !== 'connected'}
+              onClick={() => setCaptionsEnabled((v) => !v)}
             >
-              <Circle className={cn('h-5 w-5', isRecording && 'fill-current')} />
+              <Captions className="h-5 w-5" />
             </ControlButton>
-          )}
 
-          <ControlButton
-            label="Audio & video settings"
-            active={showSettings}
-            onClick={() => {
-              setShowReactions(false)
-              setShowSettings((v) => !v)
-            }}
-          >
-            <Settings2 className="h-5 w-5" />
-          </ControlButton>
+            <ControlButton
+              label="Send reaction"
+              active={showReactions}
+              disabled={connectionState !== 'connected'}
+              onClick={() => {
+                setShowSettings(false)
+                setShowReactions((v) => !v)
+              }}
+            >
+              <Smile className="h-5 w-5" />
+            </ControlButton>
+
+            <ControlButton
+              label={screenSharing ? 'Stop presenting' : 'Present screen'}
+              active={screenSharing}
+              disabled={connectionState !== 'connected'}
+              onClick={() => void toggleScreenShare()}
+            >
+              {screenSharing ? (
+                <MonitorOff className="h-5 w-5" />
+              ) : (
+                <MonitorUp className="h-5 w-5" />
+              )}
+            </ControlButton>
+
+            <ControlButton
+              label={handRaised ? 'Lower hand' : 'Raise hand'}
+              active={handRaised}
+              disabled={connectionState !== 'connected'}
+              onClick={() => void toggleHand()}
+            >
+              <Hand className="h-5 w-5" />
+            </ControlButton>
+
+            <ControlButton
+              label={
+                layoutMode === 'grid'
+                  ? 'Switch to Spotlight layout'
+                  : 'Switch to Grid layout'
+              }
+              active={layoutMode === 'spotlight'}
+              disabled={connectionState !== 'connected'}
+              onClick={() => {
+                setPinnedIdentity(null)
+                setLayoutMode((m) => (m === 'grid' ? 'spotlight' : 'grid'))
+              }}
+            >
+              <LayoutGrid className="h-5 w-5" />
+            </ControlButton>
+
+            {/* Only the meeting creator can start/stop recording */}
+            {isHost && (
+              <ControlButton
+                label={isRecording ? 'Stop & save audio recording' : 'Record meeting audio'}
+                active={isRecording}
+                disabled={connectionState !== 'connected' || isLeaving}
+                onClick={() => void toggleRecording()}
+              >
+                <Circle className={cn('h-5 w-5', isRecording && 'fill-current')} />
+              </ControlButton>
+            )}
+
+            <ControlButton
+              label="Audio & video settings"
+              active={showSettings}
+              onClick={() => {
+                setShowReactions(false)
+                setShowSettings((v) => !v)
+              }}
+            >
+              <Settings2 className="h-5 w-5" />
+            </ControlButton>
+          </div>
+
+          {/* Mobile More button */}
+          <div className="md:hidden">
+            <ControlButton
+              label="More meeting controls"
+              active={showMobileMore}
+              onClick={() => {
+                setShowReactions(false)
+                setShowSettings(false)
+                setShowMobileMore((v) => !v)
+              }}
+            >
+              <MoreVertical className="h-5 w-5" />
+            </ControlButton>
+          </div>
 
           <Tooltip content="Leave meeting">
             <button
@@ -1798,7 +1909,7 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
               aria-label="Leave meeting"
               onClick={() => void handleLeave()}
               disabled={isLeaving}
-              className="h-11 sm:h-12 px-5 rounded-full bg-destructive text-destructive-foreground border border-destructive flex items-center justify-center gap-2 hover:opacity-90 transition-opacity disabled:opacity-60 shrink-0 cursor-pointer shadow-md"
+              className="h-11 sm:h-12 px-4 sm:px-5 rounded-full bg-destructive text-destructive-foreground border border-destructive flex items-center justify-center gap-2 hover:opacity-90 transition-opacity disabled:opacity-60 shrink-0 cursor-pointer shadow-md"
             >
               {isLeaving ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
@@ -1811,7 +1922,7 @@ export const LiveKitMeetingRoom: FC<LiveKitMeetingRoomProps> = ({
         </div>
 
         {/* Right utility controls */}
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
           <ControlButton
             label="People & Invite"
             active={panel === 'people'}

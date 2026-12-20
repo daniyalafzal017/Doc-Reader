@@ -139,7 +139,7 @@ export const MeetingsPage: FC = () => {
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           {/* Clearly Labeled Workspace Switcher */}
           {workspace && (
-            <div className="relative flex items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2 shadow-xs min-w-[230px]">
+            <div className="relative flex items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2 shadow-xs w-full sm:w-auto sm:min-w-[230px]">
               <WorkspaceEmblem
                 name={workspace.name}
                 avatar={workspace.avatar}
@@ -210,13 +210,13 @@ export const MeetingsPage: FC = () => {
               <div
                 key={m.id}
                 onClick={() => navigate(appRoutes.meeting(m))}
-                className="p-4 rounded-2xl border border-primary/40 bg-gradient-to-r from-card via-card to-primary/10 hover:border-primary/70 transition-all cursor-pointer flex items-center justify-between gap-4 shadow-sm"
+                className="p-3.5 sm:p-4 rounded-2xl border border-primary/40 bg-gradient-to-r from-card via-card to-primary/10 hover:border-primary/70 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 shadow-sm"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-11 w-11 rounded-xl bg-primary/15 border border-primary/30 text-primary flex items-center justify-center shrink-0">
+                  <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-primary/15 border border-primary/30 text-primary flex items-center justify-center shrink-0">
                     <Video className="h-5 w-5" />
                   </div>
-                  <div className="min-w-0 space-y-1">
+                  <div className="min-w-0 space-y-1 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-foreground truncate">
                         {m.title}
@@ -225,7 +225,7 @@ export const MeetingsPage: FC = () => {
                         LIVE
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-1">
                         <ThemeAvatar
                           src={m.host.avatar}
@@ -245,6 +245,7 @@ export const MeetingsPage: FC = () => {
                   <ThemeButton
                     variant="primary"
                     size="sm"
+                    className="w-full sm:w-auto"
                     onClick={(e) => {
                       e.stopPropagation()
                       navigate(`${appRoutes.meeting(m)}?join=1`)
@@ -316,120 +317,199 @@ export const MeetingsPage: FC = () => {
                 <div
                   key={m.id}
                   onClick={() => navigate(appRoutes.meeting(m))}
-                  className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 px-4 sm:px-5 py-4 hover:bg-muted/30 transition-colors cursor-pointer items-center"
+                  className="hover:bg-muted/30 transition-colors cursor-pointer"
                 >
-                  {/* Title + Summary Preview */}
-                  <div className="md:col-span-5 min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={cn(
-                          'h-2 w-2 rounded-full shrink-0',
-                          m.isLive ? 'bg-primary animate-pulse' : 'bg-muted-foreground/40'
+                  {/* Mobile Compact Card Row (< md) */}
+                  <div className="md:hidden p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={cn(
+                              'h-2 w-2 rounded-full shrink-0',
+                              m.isLive ? 'bg-primary animate-pulse' : 'bg-muted-foreground/40'
+                            )}
+                          />
+                          <span className="text-sm font-bold text-foreground truncate">
+                            {m.title}
+                          </span>
+                        </div>
+                        {m.summaryData?.executiveSummary && (
+                          <p className="text-xs text-muted-foreground line-clamp-2 pl-4 leading-snug">
+                            {m.summaryData.executiveSummary}
+                          </p>
                         )}
+                      </div>
+                      <ThemeButton
+                        variant={m.isLive ? 'primary' : 'outline'}
+                        size="sm"
+                        className="h-8 px-3 text-xs shrink-0"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          navigate(
+                            m.isLive
+                              ? `${appRoutes.meeting(m)}?join=1`
+                              : appRoutes.meeting(m)
+                          )
+                        }}
+                      >
+                        {m.isLive
+                          ? 'Join'
+                          : m.summaryStatus === 'ready'
+                            ? 'Summary'
+                            : 'Open'}
+                      </ThemeButton>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pl-4 pt-0.5 text-[11px] text-muted-foreground">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ThemeAvatar
+                          src={m.host.avatar}
+                          name={m.host.name}
+                          size="xs"
+                          className="h-4 w-4"
+                        />
+                        <span className="truncate max-w-[110px] font-medium text-foreground/85">
+                          {m.host.name}
+                        </span>
+                        <span>•</span>
+                        <span className="truncate">
+                          {m.createdAt
+                            ? new Date(m.createdAt).toLocaleDateString([], {
+                                month: 'short',
+                                day: 'numeric',
+                              })
+                            : '—'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {(m.recordingsCount || 0) > 0 && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-primary/10 text-primary inline-flex items-center gap-0.5">
+                            <FileAudio className="h-2.5 w-2.5" />
+                            {m.recordingsCount}
+                          </span>
+                        )}
+                        {m.summaryStatus === 'ready' && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-accent/15 text-accent inline-flex items-center gap-0.5">
+                            <Sparkles className="h-2.5 w-2.5" />
+                            AI
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Desktop Structured Table Row (md+) */}
+                  <div className="hidden md:grid grid-cols-12 gap-4 px-5 py-4 items-center">
+                    <div className="col-span-5 min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={cn(
+                            'h-2 w-2 rounded-full shrink-0',
+                            m.isLive ? 'bg-primary animate-pulse' : 'bg-muted-foreground/40'
+                          )}
+                        />
+                        <span className="text-sm font-bold text-foreground truncate">
+                          {m.title}
+                        </span>
+                      </div>
+                      {m.summaryData?.executiveSummary ? (
+                        <p className="text-xs text-muted-foreground line-clamp-1 pl-4">
+                          {m.summaryData.executiveSummary}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-muted-foreground/70 pl-4">
+                          {m.isLive
+                            ? 'Session currently active'
+                            : 'No AI summary recorded'}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="col-span-2 flex items-center gap-2 min-w-0">
+                      <ThemeAvatar
+                        src={m.host.avatar}
+                        name={m.host.name}
+                        size="xs"
                       />
-                      <span className="text-sm font-bold text-foreground truncate">
-                        {m.title}
+                      <span className="text-xs font-medium text-foreground truncate">
+                        {m.host.name}
                       </span>
                     </div>
-                    {m.summaryData?.executiveSummary ? (
-                      <p className="text-xs text-muted-foreground line-clamp-1 pl-4">
-                        {m.summaryData.executiveSummary}
-                      </p>
-                    ) : (
-                      <p className="text-[11px] text-muted-foreground/70 pl-4">
-                        {m.isLive
-                          ? 'Session currently active'
-                          : 'No AI summary recorded'}
-                      </p>
-                    )}
-                  </div>
 
-                  {/* Host */}
-                  <div className="md:col-span-2 flex items-center gap-2 min-w-0">
-                    <ThemeAvatar
-                      src={m.host.avatar}
-                      name={m.host.name}
-                      size="xs"
-                    />
-                    <span className="text-xs font-medium text-foreground truncate">
-                      {m.host.name}
-                    </span>
-                  </div>
-
-                  {/* Status, Recordings & Language */}
-                  <div className="md:col-span-2 flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={cn(
-                        'text-[10px] px-2 py-0.5 rounded-full font-semibold',
-                        m.isLive
-                          ? 'bg-primary/15 text-primary'
-                          : 'bg-muted text-muted-foreground'
+                    <div className="col-span-2 flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'text-[10px] px-2 py-0.5 rounded-full font-semibold',
+                          m.isLive
+                            ? 'bg-primary/15 text-primary'
+                            : 'bg-muted text-muted-foreground'
+                        )}
+                      >
+                        {m.isLive ? 'Live' : 'Ended'}
+                      </span>
+                      {(m.recordingsCount || 0) > 0 && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-primary/10 text-primary inline-flex items-center gap-1">
+                          <FileAudio className="h-2.5 w-2.5" />
+                          {m.recordingsCount}
+                        </span>
                       )}
-                    >
-                      {m.isLive ? 'Live' : 'Ended'}
-                    </span>
-                    {(m.recordingsCount || 0) > 0 && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-primary/10 text-primary inline-flex items-center gap-1">
-                        <FileAudio className="h-2.5 w-2.5" />
-                        {m.recordingsCount}
-                      </span>
-                    )}
-                    {m.summaryStatus === 'ready' && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-accent/15 text-accent inline-flex items-center gap-1">
-                        <Sparkles className="h-2.5 w-2.5" />
-                        AI
-                      </span>
-                    )}
-                    {m.detectedLanguage && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground inline-flex items-center gap-1">
-                        <Globe className="h-2.5 w-2.5" />
-                        {m.detectedLanguage}
-                      </span>
-                    )}
-                  </div>
+                      {m.summaryStatus === 'ready' && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-accent/15 text-accent inline-flex items-center gap-1">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          AI
+                        </span>
+                      )}
+                      {m.detectedLanguage && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground inline-flex items-center gap-1">
+                          <Globe className="h-2.5 w-2.5" />
+                          {m.detectedLanguage}
+                        </span>
+                      )}
+                    </div>
 
-                  {/* Date & Time */}
-                  <div className="md:col-span-2 text-xs text-muted-foreground flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5 shrink-0 hidden sm:inline" />
-                    <span className="truncate">
-                      {m.createdAt
-                        ? new Date(m.createdAt).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : '—'}
-                    </span>
-                  </div>
+                    <div className="col-span-2 text-xs text-muted-foreground flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        {m.createdAt
+                          ? new Date(m.createdAt).toLocaleString([], {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : '—'}
+                      </span>
+                    </div>
 
-                  {/* Action */}
-                  <div className="md:col-span-1 flex items-center md:justify-end gap-2">
-                    {m.isLive ? (
-                      <ThemeButton
-                        variant="primary"
-                        size="sm"
-                        className="h-8 text-xs"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          navigate(`${appRoutes.meeting(m)}?join=1`)
-                        }}
-                      >
-                        Join
-                      </ThemeButton>
-                    ) : (
-                      <ThemeButton
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          navigate(appRoutes.meeting(m))
-                        }}
-                      >
-                        {m.summaryStatus === 'ready' ? 'Summary' : 'Open'}
-                      </ThemeButton>
-                    )}
+                    <div className="col-span-1 flex items-center justify-end gap-2">
+                      {m.isLive ? (
+                        <ThemeButton
+                          variant="primary"
+                          size="sm"
+                          className="h-8 text-xs"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            navigate(`${appRoutes.meeting(m)}?join=1`)
+                          }}
+                        >
+                          Join
+                        </ThemeButton>
+                      ) : (
+                        <ThemeButton
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            navigate(appRoutes.meeting(m))
+                          }}
+                        >
+                          {m.summaryStatus === 'ready' ? 'Summary' : 'Open'}
+                        </ThemeButton>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

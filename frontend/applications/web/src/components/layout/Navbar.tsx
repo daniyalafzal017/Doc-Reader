@@ -234,7 +234,7 @@ export const Navbar: FC<NavbarProps> = ({
   }
 
   return (
-    <header className="h-16 shrink-0 border-b border-border bg-background px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
+    <header className="h-14 sm:h-16 shrink-0 border-b border-border bg-background px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20 overflow-x-clip">
       <input
         ref={fileInputRef}
         type="file"
@@ -243,13 +243,13 @@ export const Navbar: FC<NavbarProps> = ({
       />
 
       {/* Left: Sidebar Toggle Button + Breadcrumb */}
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         <Tooltip
           content={isSidebarCollapsed ? 'Open Sidebar' : 'Collapse Sidebar'}
         >
           <button
             onClick={toggleSidebar}
-            className="h-9 w-9 rounded-lg border border-border bg-card text-foreground/80 hover:text-foreground hover:bg-muted flex items-center justify-center transition-all shrink-0"
+            className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg border border-border bg-card text-foreground/80 hover:text-foreground hover:bg-muted flex items-center justify-center transition-all shrink-0"
             title={isSidebarCollapsed ? 'Open Sidebar' : 'Collapse Sidebar'}
           >
             <PanelLeftClose
@@ -260,7 +260,7 @@ export const Navbar: FC<NavbarProps> = ({
           </button>
         </Tooltip>
 
-        <span className="h-5 w-px bg-border/60 shrink-0" />
+        <span className="h-5 w-px bg-border/60 shrink-0 hidden sm:block" />
 
         {currentWorkspace ? (
           <Breadcrumb className="min-w-0">
@@ -374,8 +374,8 @@ export const Navbar: FC<NavbarProps> = ({
       </div>
 
       {/* Right Controls */}
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        <div className="relative w-36 sm:w-56 lg:w-72">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <div className="relative hidden sm:block sm:w-48 md:w-56 lg:w-72">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input
             type="text"
@@ -416,15 +416,15 @@ export const Navbar: FC<NavbarProps> = ({
           <ThemeButton
             variant="outline"
             size="sm"
-            className="text-xs h-9"
+            className="text-xs h-8 sm:h-9 px-2 sm:px-3"
             leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
             onClick={() => {
               setActivePortal('admin')
               navigate('/admin')
             }}
           >
-            <span className="hidden sm:inline">Admin Console</span>
-            <span className="sm:hidden">Admin</span>
+            <span className="hidden md:inline">Admin Console</span>
+            <span className="hidden sm:inline md:hidden">Admin</span>
           </ThemeButton>
         )}
 

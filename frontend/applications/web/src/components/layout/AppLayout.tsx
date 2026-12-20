@@ -21,7 +21,7 @@ export const AppLayout: FC<AppLayoutProps> = ({
     useUIStore()
 
   return (
-    <div className="h-screen max-h-screen bg-background text-foreground flex w-full transition-colors duration-300 relative overflow-hidden">
+    <div className="h-[100dvh] max-h-[100dvh] bg-background text-foreground flex w-full transition-colors duration-300 relative overflow-hidden">
       {/* Desktop Sidebar: Smooth Collapsible Width */}
       <div
         className={`hidden md:block shrink-0 h-full overflow-hidden transition-all duration-300 ease-in-out border-r border-border ${
@@ -62,7 +62,7 @@ export const AppLayout: FC<AppLayoutProps> = ({
         </div>
 
         {/* Dynamic Content View Container - Full Width, Fluid, the ONLY scrollable area with Tailwind Scrollbar */}
-        <main className="flex-1 min-h-0 flex flex-col overflow-y-auto p-4 sm:p-6 lg:p-8 custom-scrollbar scrollbar-thin scrollbar-thumb-border hover:scrollbar-thumb-primary/50 scrollbar-track-transparent">
+        <main className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden p-3 sm:p-6 lg:p-8 custom-scrollbar scrollbar-thin scrollbar-thumb-border hover:scrollbar-thumb-primary/50 scrollbar-track-transparent">
           {notice && (
             <div
               role="alert"

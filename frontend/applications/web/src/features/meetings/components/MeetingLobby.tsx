@@ -324,7 +324,7 @@ export const MeetingLobby: FC<MeetingLobbyProps> = ({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-9 text-xs shrink-0"
+                className="h-9 text-xs w-full sm:w-auto shrink-0"
                 leftIcon={
                   <Volume2
                     className={cn(

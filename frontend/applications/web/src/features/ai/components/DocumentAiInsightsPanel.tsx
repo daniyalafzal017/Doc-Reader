@@ -296,7 +296,7 @@ export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
         : activeTab
 
   return (
-    <div className="p-5 sm:p-6 rounded-2xl border border-border bg-card space-y-4">
+    <div className="p-3.5 sm:p-6 rounded-2xl border border-border bg-card space-y-4">
       {/* Panel Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
         <div className="space-y-1 min-w-0">
@@ -369,7 +369,7 @@ export const DocumentAiInsightsPanel: FC<DocumentAiInsightsPanelProps> = ({
       ) : analysis && analysis.status === 'completed' ? (
         <div className="space-y-4">
           {/* Navigation Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-border/50 pb-2.5">
+          <div className="flex items-center gap-1.5 border-b border-border/50 pb-2.5 overflow-x-auto flex-nowrap sm:flex-wrap custom-scrollbar">
             <ThemeButton
               type="button"
               size="sm"
