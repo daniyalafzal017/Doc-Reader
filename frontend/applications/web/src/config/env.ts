@@ -11,15 +11,20 @@ const appEnv = normalizeFrontendEnv(
   (import.meta.env.VITE_APP_ENV as string | undefined) || import.meta.env.MODE
 )
 
+function normalizeApiUrl(raw?: string): string {
+  const trimmed = (raw || 'http://localhost:8000').trim().replace(/\/+$/, '')
+  if (!trimmed) return 'http://localhost:8000'
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  const isLocal = /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(trimmed)
+  return `${isLocal ? 'http://' : 'https://'}${trimmed}`
+}
+
 export const env = {
   appEnv,
   isDev: appEnv === 'development',
   isStaging: appEnv === 'staging',
   isProd: appEnv === 'production',
-  apiUrl: ((import.meta.env.VITE_API_URL as string) || 'http://localhost:8000').replace(
-    /\/+$/,
-    ''
-  ),
+  apiUrl: normalizeApiUrl(import.meta.env.VITE_API_URL as string | undefined),
   appName: (import.meta.env.VITE_APP_NAME as string) || 'Intelli Docs',
   demoUserEmail:
     appEnv === 'production'
