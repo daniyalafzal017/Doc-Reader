@@ -115,6 +115,9 @@ export const env = {
   neonAiGatewayBaseUrl: (process.env.NEON_AI_GATEWAY_BASE_URL || '').replace(/\/+$/, ''),
   neonAiGatewayToken: process.env.NEON_AI_GATEWAY_TOKEN || '',
 
+  // Proxyon OpenAI-Compatible AI Gateway (optional; routes built-in chat/agent/RAG traffic when set)
+  proxyonUrl: (process.env.PROXYON_URL || process.env.PROXYON_BASE_URL || '').trim().replace(/\/+$/, ''),
+
   // Optional Free-Tier LLM Providers
   defaultAiProvider: (process.env.DEFAULT_AI_PROVIDER ||
     (process.env.GEMINI_API_KEY

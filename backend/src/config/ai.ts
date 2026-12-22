@@ -110,13 +110,13 @@ export const PROVIDER_PRESETS: Record<CustomAiProvider, AiProviderPreset> = {
   custom: {
     id: 'custom',
     label: 'Custom OpenAI-Compatible',
-    description: 'DeepSeek, Mistral, Together, Fireworks, vLLM, LM Studio, or any custom proxy.',
-    defaultBaseUrl: '',
+    description: 'Proxyon, DeepSeek, Mistral, Together, Fireworks, vLLM, LM Studio, or any custom proxy.',
+    defaultBaseUrl: env.proxyonUrl,
     apiKeyPlaceholder: 'Enter your API key',
     docsUrl: '',
     defaultSupportsVision: false,
     exampleModels: {
-      free: ['llama-3.1-8b-instruct'],
+      free: ['llama-3.3-70b-versatile', 'gemini-2.5-flash', 'openai/gpt-4o-mini'],
       paid: ['deepseek-chat', 'deepseek-reasoner', 'mistral-large-latest'],
     },
   },
@@ -425,11 +425,13 @@ export function getGoogleGenAiClient(): GoogleGenAI {
 export function getFreeProviderClient(
   provider: Exclude<AiProviderId, 'neon'>
 ): OpenAI {
+  const proxyonUrl = env.proxyonUrl
+
   if (provider === 'groq') {
     if (!env.groqApiKey) throw new Error('GROQ_API_KEY is not configured in .env')
     return new OpenAI({
       apiKey: env.groqApiKey,
-      baseURL: 'https://api.groq.com/openai/v1',
+      baseURL: proxyonUrl || 'https://api.groq.com/openai/v1',
       timeout: 30000,
     })
   }
@@ -437,7 +439,7 @@ export function getFreeProviderClient(
     if (!env.geminiApiKey) throw new Error('GEMINI_API_KEY is not configured in .env')
     return new OpenAI({
       apiKey: env.geminiApiKey,
-      baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      baseURL: proxyonUrl || 'https://generativelanguage.googleapis.com/v1beta/openai',
       timeout: 30000,
     })
   }
@@ -446,7 +448,7 @@ export function getFreeProviderClient(
   }
   return new OpenAI({
     apiKey: env.openRouterApiKey,
-    baseURL: 'https://openrouter.ai/api/v1',
+    baseURL: proxyonUrl || 'https://openrouter.ai/api/v1',
     defaultHeaders: {
       'HTTP-Referer': env.frontendUrl || 'http://localhost:5173',
       'X-Title': 'Intelli Docs',
@@ -460,6 +462,8 @@ export function getLangChainChatModel(
   model?: string,
   temperature = 0.2
 ): ChatOpenAI {
+  const proxyonUrl = env.proxyonUrl
+
   if (provider === 'groq') {
     if (!env.groqApiKey) throw new Error('GROQ_API_KEY is not configured')
     return new ChatOpenAI({
@@ -467,7 +471,7 @@ export function getLangChainChatModel(
       model: model || FREE_PROVIDER_MODELS.groq.text,
       temperature,
       configuration: {
-        baseURL: 'https://api.groq.com/openai/v1',
+        baseURL: proxyonUrl || 'https://api.groq.com/openai/v1',
       },
     })
   }
@@ -477,7 +481,7 @@ export function getLangChainChatModel(
     model: model || FREE_PROVIDER_MODELS.openrouter.text,
     temperature,
     configuration: {
-      baseURL: 'https://openrouter.ai/api/v1',
+      baseURL: proxyonUrl || 'https://openrouter.ai/api/v1',
       defaultHeaders: {
         'HTTP-Referer': env.frontendUrl || 'http://localhost:5173',
         'X-Title': 'Intelli Docs',
